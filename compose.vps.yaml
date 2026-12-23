@@ -1,0 +1,50 @@
+name: telegram-chat-production
+
+services:
+  db:
+    restart: unless-stopped
+    cpus: "1.5"
+    mem_limit: 2g
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: chat_bot
+      POSTGRES_USER: chat_bot
+      POSTGRES_PASSWORD: ${VPS_DB_PASSWORD:?Set VPS_DB_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/migrations/04-telegram-ingestion.sql:/docker-entrypoint-initdb.d/04-telegram-ingestion.sql:ro
+      - ./db/migrations/05-telegram-replies.sql:/docker-entrypoint-initdb.d/05-telegram-replies.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chat_bot", "-d", "chat_bot"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  bot:
+    build: .
+    cpus: "1.0"
+    mem_limit: 512m
+    init: true
+    profiles: ["live"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CHAT_BOT_DB_HOST: db
+      CHAT_BOT_DB_PASSWORD: ${VPS_DB_PASSWORD}
+      TELEGRAM_TEST_CHAT_ID: ${VPS_TELEGRAM_CHAT_ID:-}
+      TELEGRAM_COLLECTOR_TOKEN: ${VPS_TELEGRAM_COLLECTOR_TOKEN:-}
+      TELEGRAM_ALLOW_TEST_GROUP_IN_PRIVATE: ${VPS_TELEGRAM_ALLOW_GROUP_IN_PRIVATE:-0}
+      VOYAGE_API_KEY: ${VPS_VOYAGE_API_KEY:-}
+      VOYAGE_RPM: ${VPS_VOYAGE_RPM:-3}
+      VOYAGE_TOKEN_LIMIT: ${VPS_VOYAGE_TOKEN_LIMIT:-0}
+      SUBQ_REASONING_EFFORT: ${VPS_SUBQ_REASONING_EFFORT:-low}
+      SUBQ_BUDGET_USD: ${VPS_SUBQ_BUDGET_USD:-0}
+      SUBQ_API_KEY: ${VPS_SUBQ_API_KEY:-}
+    volumes:
+      - ./.vps-data:/app/.bot-data
+
+volumes:
+  postgres_data:

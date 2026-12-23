@@ -1,0 +1,67 @@
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Python checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install development tools
+        run: python -m pip install -r requirements-dev.txt
+      - name: Check Python code and formatting
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Compile Python modules
+        run: python -m compileall -q *.py scripts tests
+      - name: Run offline tests
+        env:
+          RUN_SUBQ_TEST: "0"
+        run: python -m unittest discover -s tests -v
+
+  containers:
+    name: Bot image and PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: librarian-ci
+      CHAT_BOT_DB_PASSWORD: disposable-test-only
+      VPS_DB_PASSWORD: config-check-only
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate Compose files
+        run: |
+          docker compose config --quiet
+          docker compose -f compose.vps.yaml --profile live config --quiet
+      - name: Build bot and check imports without polling Telegram
+        run: |
+          docker compose build bot
+          docker compose run --rm --no-deps -T bot python -c "import psycopg, telegram_collect, telegram_embed_worker, telegram_reply"
+      - name: Start PostgreSQL with synthetic messages
+        run: docker compose up -d --wait --wait-timeout 120 db
+      - name: Apply migrations and check search isolation
+        run: |
+          for migration in db/migrations/*.sql; do
+            docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < "$migration"
+          done
+          docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < db/check.sql
+      - name: Remove disposable containers and volumes
+        if: always()
+        run: docker compose down -v
