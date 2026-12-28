@@ -11,8 +11,8 @@ FIXTURES = """
     SELECT chat_id, message_id, body,
            encode(sha256(convert_to(body, 'UTF8')), 'hex') AS text_hash
     FROM messages
-    WHERE (chat_id = -1002000000001 AND message_id BETWEEN 1 AND 20)
-       OR (chat_id IN (-1002000000002, -1002000000003) AND message_id = 9)
+    WHERE redaction_status = 'fixture' AND ((chat_id = -1002000000001 AND message_id BETWEEN 1 AND 20)
+       OR (chat_id IN (-1002000000002, -1002000000003) AND message_id = 9))
 """
 
 
@@ -63,7 +63,7 @@ def seed():
             FROM jsonb_to_recordset(convert_from(decode('{payload}', 'hex'), 'UTF8')::jsonb)
                 AS r(chat_id bigint, message_id bigint, text_hash text, embedding jsonb)
             JOIN messages m USING (chat_id, message_id)
-            WHERE r.text_hash = encode(sha256(convert_to(m.body, 'UTF8')), 'hex')
+            WHERE m.redaction_status = 'fixture' AND r.text_hash = encode(sha256(convert_to(m.body, 'UTF8')), 'hex')
             ON CONFLICT (chat_id, message_id, model) DO UPDATE
             SET text_hash = EXCLUDED.text_hash, embedding = EXCLUDED.embedding;
         """)

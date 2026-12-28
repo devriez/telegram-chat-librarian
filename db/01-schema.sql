@@ -17,8 +17,22 @@ CREATE TABLE messages (
     sent_at timestamptz NOT NULL,
     reply_to_message_id bigint,
     topic_id bigint,
+    search_body text NOT NULL DEFAULT '',
+    author_key text,
+    redaction_status text NOT NULL DEFAULT 'legacy',
+    redaction_model text,
+    redaction_rules text,
+    CONSTRAINT messages_redaction_check CHECK (
+        redaction_status IN ('legacy', 'fixture') OR (
+            redaction_status IN ('clean', 'pending', 'failed', 'empty')
+            AND author_id IS NULL AND author_name IS NULL
+            AND redaction_model IS NOT NULL AND redaction_rules IS NOT NULL
+            AND CASE WHEN redaction_status = 'clean' THEN search_body <> '' AND body <> ''
+                     ELSE body = '' AND search_body = '' END
+        )
+    ),
     search_document tsvector GENERATED ALWAYS AS (
-        to_tsvector('pg_catalog.russian'::regconfig, body)
+        to_tsvector('pg_catalog.russian'::regconfig, search_body)
     ) STORED,
     PRIMARY KEY (chat_id, message_id)
 );
@@ -40,6 +54,18 @@ CREATE TABLE message_embeddings (
         ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS chat_passages (
+    chat_id bigint NOT NULL,
+    message_id bigint NOT NULL,
+    model text NOT NULL,
+    part integer NOT NULL CHECK (part >= 0),
+    text_hash text NOT NULL,
+    embedding vector(384) NOT NULL,
+    PRIMARY KEY (chat_id, message_id, model, part),
+    FOREIGN KEY (chat_id, message_id) REFERENCES messages (chat_id, message_id)
+        ON DELETE CASCADE
+);
+
 CREATE FUNCTION search_messages(
     source_chat_id bigint,
     query_text text,
@@ -54,7 +80,7 @@ LANGUAGE sql STABLE AS $$
     FROM messages AS m
     JOIN sources AS s ON s.chat_id = m.chat_id AND s.search_enabled
     CROSS JOIN websearch_to_tsquery('pg_catalog.russian'::regconfig, query_text) AS q(terms)
-    WHERE m.chat_id = source_chat_id
+    WHERE m.redaction_status IN ('clean', 'fixture') AND m.chat_id = source_chat_id
       AND (since_at IS NULL OR m.sent_at >= since_at)
       AND (until_at IS NULL OR m.sent_at < until_at)
       AND m.search_document @@ q.terms
@@ -67,7 +93,7 @@ RETURNS SETOF messages LANGUAGE sql STABLE AS $$
     SELECT m.*
     FROM messages AS m
     JOIN sources AS s ON s.chat_id = m.chat_id AND s.search_enabled
-    WHERE m.chat_id = source_chat_id AND m.message_id = source_message_id;
+    WHERE m.redaction_status IN ('clean', 'fixture') AND m.chat_id = source_chat_id AND m.message_id = source_message_id;
 $$;
 
 COMMIT;

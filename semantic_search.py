@@ -1,4 +1,4 @@
-"""Search stored Voyage embeddings for a query."""
+"""Search local MiniLM passages and PostgreSQL keyword matches."""
 
 import argparse
 import json
@@ -7,9 +7,12 @@ import sys
 from datetime import datetime
 from subprocess import CalledProcessError
 
+import minilm
 from database import psql
-from embedding_usage import RateLimited
-from embeddings import DIMENSIONS, MODEL, EmbeddingError, embed
+from local_redactor import clean
+from redaction import RedactionError
+
+MIN_SIMILARITY = 0.45
 
 
 def validate_search(query, since=None, until=None):
@@ -61,27 +64,33 @@ def read_message(chat_id, message, *, include_author=False):
 
 
 def search(
-    chat_id, query, since=None, until=None, *, hybrid=False, include_authors=False, log_prefix=""
+    chat_id,
+    query,
+    since=None,
+    until=None,
+    *,
+    hybrid=True,
+    min_similarity=MIN_SIMILARITY,
+    include_authors=False,
+    log_prefix="",
 ):
-    vector = None
+    query = validate_search(query, since, until)
+    if not 0 <= float(min_similarity) <= 1:
+        raise ValueError("Invalid similarity threshold")
     try:
-        (vector,) = embed([query], input_type="query")
-    except EmbeddingError as error:
+        vectors = minilm.encode(query)
+    except minilm.ModelError:
         if not hybrid:
             raise
-        reason = (
-            f"{error}, retry in {error.seconds}s"
-            if isinstance(error, RateLimited)
-            else type(error).__name__
-        )
-        print(f"{log_prefix}Search: keyword only ({reason})", file=sys.stderr, flush=True)
+        vectors = []
+        print(f"{log_prefix}Search: local keywords only", file=sys.stderr, flush=True)
     parameters = (
         json.dumps(
             {
                 "chat_id": chat_id,
                 "since_at": since,
                 "until_at": until,
-                "embedding": vector,
+                "embedding": vectors,
                 "query": query,
             },
             allow_nan=False,
@@ -103,17 +112,20 @@ def search(
         ), anchors AS (
             SELECT COALESCE(l.message_id, r.message_id) AS message_id, l.score, r.similarity
             FROM lexical l FULL JOIN ranked r
-              ON l.message_id = r.message_id AND r.similarity >= 0.45
-            WHERE l.message_id IS NOT NULL OR r.similarity >= 0.45
+              ON l.message_id = r.message_id
+            WHERE l.message_id IS NOT NULL OR r.similarity >= {float(min_similarity)}
             ORDER BY (l.score IS NOT NULL) DESC, l.score DESC NULLS LAST,
                      r.similarity DESC NULLS LAST, message_id
             LIMIT 10
+        ), neighbors AS (
+            SELECT hit.reply_to_message_id AS message_id
+            FROM anchors a JOIN eligible hit USING (message_id)
+            WHERE hit.reply_to_message_id IS NOT NULL
+            UNION
+            SELECT child.message_id FROM anchors a
+            JOIN eligible child ON child.reply_to_message_id = a.message_id
         ), related AS (
-            SELECT DISTINCT m.message_id
-            FROM anchors a
-            JOIN eligible hit ON hit.message_id = a.message_id
-            JOIN eligible m ON m.message_id = hit.reply_to_message_id
-                            OR m.reply_to_message_id = hit.message_id
+            SELECT m.message_id FROM neighbors n JOIN eligible m USING (message_id)
             WHERE NOT EXISTS (SELECT 1 FROM anchors x WHERE x.message_id = m.message_id)
             ORDER BY m.message_id
             LIMIT 10
@@ -136,22 +148,28 @@ def search(
                 convert_from(decode('{parameters}', 'hex'), 'UTF8')::jsonb
             ) AS p(chat_id bigint, since_at timestamptz, until_at timestamptz,
                    embedding jsonb, query text)
-        ), eligible AS (
-            SELECT m.chat_id, m.message_id, m.body, m.sent_at, m.reply_to_message_id{author_column}
+        ), eligible AS NOT MATERIALIZED (
+            SELECT m.chat_id, m.message_id, m.body, m.search_body, m.sent_at, m.reply_to_message_id{author_column}
             FROM parameters p
-            JOIN messages m USING (chat_id)
+            JOIN messages m ON m.chat_id = {int(chat_id)}
             JOIN sources s ON s.chat_id = m.chat_id AND s.search_enabled
-            WHERE (p.since_at IS NULL OR m.sent_at >= p.since_at)
+            WHERE {minilm.ELIGIBLE} AND (p.since_at IS NULL OR m.sent_at >= p.since_at)
               AND (p.until_at IS NULL OR m.sent_at < p.until_at)
+        ), query_vectors AS MATERIALIZED (
+            SELECT v.value::text::vector(384) AS embedding
+            FROM parameters p CROSS JOIN LATERAL jsonb_array_elements(p.embedding) v(value)
         ), ranked AS (
             SELECT m.message_id, m.body, m.sent_at, m.reply_to_message_id,
-                   1 - (e.embedding <=> p.embedding::text::vector) AS similarity
-            FROM parameters p JOIN eligible m USING (chat_id)
-            JOIN message_embeddings e
-              ON e.chat_id = m.chat_id AND e.message_id = m.message_id
-            WHERE p.embedding IS NOT NULL AND e.model = '{MODEL}'
-              AND vector_dims(e.embedding) = {DIMENSIONS}
-              AND e.text_hash = encode(sha256(convert_to(m.body, 'UTF8')), 'hex')
+                   best.similarity
+            FROM eligible m
+            CROSS JOIN LATERAL (
+                SELECT max(1 - (e.embedding <=> q.embedding)) AS similarity
+                FROM chat_passages e CROSS JOIN query_vectors q
+                WHERE e.chat_id = m.chat_id AND e.message_id = m.message_id
+                  AND e.model = '{minilm.INDEX}'
+                  AND e.text_hash = encode(sha256(convert_to(m.search_body, 'UTF8')), 'hex')
+            ) best
+            WHERE best.similarity IS NOT NULL
             ORDER BY similarity DESC, m.sent_at DESC, m.message_id DESC
             LIMIT 10
         )
@@ -169,8 +187,10 @@ if __name__ == "__main__":
     parser.add_argument("--hybrid", action="store_true", help="Combine keyword and vector results")
     args = parser.parse_args()
     try:
-        results = search(args.chat_id, args.query, args.since, args.until, hybrid=args.hybrid)
-    except (EmbeddingError, OSError) as error:
+        results = search(
+            args.chat_id, clean(args.query).searchable, args.since, args.until, hybrid=args.hybrid
+        )
+    except (minilm.ModelError, RedactionError, ValueError, OSError) as error:
         raise SystemExit(str(error)) from None
     except CalledProcessError:
         raise SystemExit("Postgres command failed. See the Docker or psql error above.") from None

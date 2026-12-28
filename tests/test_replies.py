@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 
 import subq_usage
 import telegram_reply as bot
+from redaction import CleanText
 
 BERLIN = ZoneInfo("Europe/Berlin")
 NOW = datetime(2026, 12, 20, 15, tzinfo=BERLIN)
@@ -53,6 +54,9 @@ class Dates(unittest.TestCase):
 
 class Replies(unittest.TestCase):
     def setUp(self):
+        cleaner = patch.object(bot, "clean", side_effect=lambda text: CleanText(text, text))
+        cleaner.start()
+        self.addCleanup(cleaner.stop)
         self.agent = object.__new__(bot.TelegramReplies)
         self.agent.answers = ThreadPoolExecutor(max_workers=2)
         self.addCleanup(self.agent.answers.shutdown)
@@ -224,7 +228,7 @@ class Replies(unittest.TestCase):
 
     def test_string_id_no_retry(self):
         rows = [dict(message_id=7, body="В шкафу.")]
-        result = dict(found=True, summary="В шкафу.", ids=["7"])
+        result = dict(found=True, summary="В шкафу.", ids=["1"])
         with (
             patch.object(bot, "search", return_value=rows) as search,
             patch.object(self.agent, "ask_subq", return_value=(result, 100)) as ask,
@@ -234,7 +238,7 @@ class Replies(unittest.TestCase):
 
     def test_repair_uses_existing_evidence(self):
         rows = [dict(message_id=7, body="В шкафу.")]
-        result = dict(found=True, summary="В шкафу.", ids=[7], items=[])
+        result = dict(found=True, summary="В шкафу.", ids=[1], items=[])
         for bad in [
             dict(result, ids=[99]),
             dict(result, ids=[True]),
@@ -255,7 +259,7 @@ class Replies(unittest.TestCase):
                 self.assertIn("В шкафу.", self.agent.answer("private", "Где фонарь?"))
                 search.assert_called_once()
                 self.assertEqual(ask.call_count, 2)
-                self.assertEqual(ask.call_args.args[1]["messages"][0]["message_id"], 7)
+                self.assertEqual(ask.call_args.args[1]["messages"][0]["message_id"], 1)
 
     def test_invalid_sources_never_sent(self):
         bad = dict(found=True, summary="В шкафу.", ids=[99])
@@ -354,7 +358,7 @@ class Replies(unittest.TestCase):
 
         def mock_model(instructions, context, timeout):
             for message in context["messages"]:
-                self.assertEqual("author_name" in message, mode == "group")
+                self.assertNotIn("author_name", message)
             return dict(
                 action="answer",
                 found=True,

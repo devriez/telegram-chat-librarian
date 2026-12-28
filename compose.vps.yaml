@@ -21,6 +21,49 @@ services:
       timeout: 3s
       retries: 30
 
+  redactor:
+    profiles: ["live"]
+    build:
+      context: .
+      dockerfile: Dockerfile.redactor
+    network_mode: none
+    cpus: "1.0"
+    mem_limit: 1536m
+    restart: "on-failure:3"
+    environment:
+      REDACTION_SOCKET: /run/redaction/nym.sock
+      TOKENIZERS_PARALLELISM: "false"
+    volumes:
+      - ./.vps-data/nym-small:/app/.bot-data/nym-small:ro
+      - redaction_socket:/run/redaction
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/run/redaction/nym.sock')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  minilm:
+    profiles: ["live"]
+    build:
+      context: .
+      dockerfile: Dockerfile.redactor
+    command: ["python", "-u", "minilm.py"]
+    network_mode: none
+    cpus: "1.0"
+    mem_limit: 1536m
+    restart: "on-failure:3"
+    environment:
+      MINILM_SOCKET: /run/minilm/mini.sock
+      TOKENIZERS_PARALLELISM: "false"
+    volumes:
+      - ./.vps-data/minilm:/app/.bot-data/minilm:ro
+      - minilm_socket:/run/minilm
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.socket(socket.AF_UNIX).connect('/run/minilm/mini.sock')"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
   bot:
     build: .
     cpus: "1.0"
@@ -29,9 +72,15 @@ services:
     profiles: ["live"]
     restart: unless-stopped
     depends_on:
+      minilm:
+        condition: service_started
+      redactor:
+        condition: service_healthy
       db:
         condition: service_healthy
     environment:
+      REDACTION_SOCKET: /run/redaction/nym.sock
+      MINILM_SOCKET: /run/minilm/mini.sock
       CHAT_BOT_DB_HOST: db
       CHAT_BOT_DB_PASSWORD: ${VPS_DB_PASSWORD}
       TELEGRAM_TEST_CHAT_ID: ${VPS_TELEGRAM_CHAT_ID:-}
@@ -45,6 +94,10 @@ services:
       SUBQ_API_KEY: ${VPS_SUBQ_API_KEY:-}
     volumes:
       - ./.vps-data:/app/.bot-data
+      - redaction_socket:/run/redaction:ro
+      - minilm_socket:/run/minilm:ro
 
 volumes:
+  minilm_socket:
+  redaction_socket:
   postgres_data:

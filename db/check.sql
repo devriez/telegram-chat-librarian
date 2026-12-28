@@ -39,3 +39,30 @@ BEGIN
     RAISE NOTICE 'Step 2 checks passed';
 END;
 $$;
+
+-- Run against disposable fixtures after migrations. Roll back the synthetic edit.
+BEGIN;
+DO $$
+DECLARE
+    test_chat constant bigint := -1002000000001;
+BEGIN
+    INSERT INTO messages (chat_id, message_id, body, search_body, sent_at,
+                          redaction_status, redaction_model, redaction_rules)
+    VALUES (test_chat, 90001, '[PII] пробнаязаявка', 'пробнаязаявка', now(),
+            'clean', 'test', 'v2');
+    IF NOT EXISTS (SELECT FROM search_messages(test_chat, 'пробнаязаявка'))
+        OR EXISTS (SELECT FROM search_messages(test_chat, 'PII'))
+        OR (SELECT body FROM get_message(test_chat, 90001)) IS DISTINCT FROM '[PII] пробнаязаявка'
+    THEN
+        RAISE EXCEPTION 'Masked display or marker-free search failed';
+    END IF;
+    UPDATE messages SET redaction_status = 'failed', body = '', search_body = ''
+    WHERE chat_id = test_chat AND message_id = 90001;
+    IF EXISTS (SELECT FROM get_message(test_chat, 90001))
+        OR EXISTS (SELECT FROM search_messages(test_chat, 'пробнаязаявка'))
+    THEN
+        RAISE EXCEPTION 'Failed edit still retrievable';
+    END IF;
+END;
+$$;
+ROLLBACK;

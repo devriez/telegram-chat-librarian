@@ -6,10 +6,10 @@ INSERT INTO sources (chat_id, title, search_enabled) VALUES
     (-1002000000003, 'Отключённая тестовая группа', false);
 
 INSERT INTO messages
-    (chat_id, message_id, author_id, author_name, sent_at, reply_to_message_id, body)
+    (chat_id, message_id, author_id, author_name, sent_at, reply_to_message_id, body, search_body, redaction_status)
 SELECT -1002000000001, v.message_id, v.author_id,
        CASE v.author_id WHEN 1 THEN 'Лена' WHEN 2 THEN 'Илья' ELSE 'Нина' END,
-       v.sent_at::timestamptz, v.reply_to_message_id, v.body
+       v.sent_at::timestamptz, v.reply_to_message_id, v.body, v.body, 'fixture'
 FROM (VALUES
     (1, 1, '2026-12-01 09:00+01', NULL::bigint, 'Кто знает, где взять проектор на пятницу?'),
     (2, 2, '2026-12-01 09:12+01', 1, 'Проектор есть в библиотеке, но нужен читательский билет.'),
@@ -33,8 +33,11 @@ FROM (VALUES
     (20, 2, '2026-12-09 16:30+01', 19, 'Возьму термос и несколько кружек.')
 ) AS v(message_id, author_id, sent_at, reply_to_message_id, body);
 
-INSERT INTO messages (chat_id, message_id, body, sent_at) VALUES
-    (-1002000000002, 9, 'Мандариновый телескоп во второй группе.', '2026-12-04 10:00+01'),
-    (-1002000000003, 9, 'Мандариновый телескоп в отключённой группе.', '2026-12-04 10:00+01');
+INSERT INTO messages (chat_id, message_id, body, sent_at, search_body, redaction_status)
+SELECT chat_id, 9, body, '2026-12-04 10:00+01', body, 'fixture'
+FROM (VALUES
+    (-1002000000002, 'Мандариновый телескоп во второй группе.'),
+    (-1002000000003, 'Мандариновый телескоп в отключённой группе.')
+) AS v(chat_id, body);
 
 COMMIT;

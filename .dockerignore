@@ -5,3 +5,4 @@
 db/*
 !db/migrations/
 !db/migrations/*.sql
+!requirements-redaction.txt

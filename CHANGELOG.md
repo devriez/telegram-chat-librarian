@@ -6,6 +6,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
+- Keep short-lived, per-user dialogue context for follow-ups. Check named discussions, dates, times and prices against retrieved evidence.
+
 - Collect text, captions and edits from one Telegram group. Keep reply links and topic IDs.
 - Combine Russian full-text search with Voyage embeddings and include related messages in results.
 - Answer group mentions with source links. Allow private questions when explicitly enabled.
@@ -15,6 +17,9 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 - Run formatting, unit tests, container builds and database checks in GitHub Actions.
 
 ### Changed
+
+- Redact Telegram messages and questions locally. Use temporary references for SubQ and resolve Telegram links in the bot.
+- Combine local MiniLM passage vectors with keyword search in Telegram and MCP. Quarantine pre-migration history and failed edits.
 
 - Share configuration across the bot and command-line tools. Explicit environment values take precedence over the local settings file.
 - Load container, development and optional MCP dependencies from separate requirements files.

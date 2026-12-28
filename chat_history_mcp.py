@@ -6,6 +6,7 @@ from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
+from local_redactor import clean
 from semantic_search import read_message, validate_search
 from semantic_search import search as search_history
 from settings import group_id
@@ -40,7 +41,7 @@ def search(query: str, since: str | None = None, until: str | None = None) -> li
     Give one search phrase per call. Optional ISO 8601 bounds are inclusive
     for since and exclusive for until. Include a timezone in timestamps.
     """
-    query = validate_search(query, since, until)
+    query = validate_search(clean(query).searchable, since, until)
     global search_attempts
     if MODE != "local" and search_attempts >= 2:
         raise ValueError("The search limit for this answer has been reached.")

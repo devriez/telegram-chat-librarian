@@ -1,0 +1,6 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements-redaction.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-redaction.txt
+COPY minilm.py model_socket.py local_redactor.py nym_small.py redaction.py redaction_rules.py settings.py ./
+CMD ["python", "-u", "local_redactor.py"]
