@@ -8,7 +8,8 @@ instructions throughout the repository.
 
 - Check `git status --short --branch` and inspect relevant diffs. Preserve
   existing work, including untracked files. Keep changes focused on the request.
-- Start with the [architecture map](ARCHITECTURE.md) for module ownership,
+- Read [REQUIREMENTS.md](REQUIREMENTS.md) for expected behavior and acceptance
+  criteria. Use the [architecture map](ARCHITECTURE.md) for module ownership,
   data flows and storage. Use the [README](README.md) for runtime settings and
   [CONTRIBUTING.md](CONTRIBUTING.md) for local and database checks.
 - Follow the surrounding code. Prefer small functions, typed interfaces and
@@ -68,6 +69,11 @@ RUN_SUBQ_TEST=0 .venv/bin/python -m unittest discover -s tests -v
 
 ## Maintain documentation and Git history
 
+- Maintain [REQUIREMENTS.md](REQUIREMENTS.md) in the same change as any new
+  or revised product agreement. Keep IDs stable. Update status, acceptance
+  checks and test references as implementation changes. Record gaps explicitly.
+  Never change agreed behavior or weaken acceptance criteria to match the code
+  without an explicit user decision.
 - Update [ARCHITECTURE.md](ARCHITECTURE.md) in the same change whenever
   project layout, module responsibilities, dependencies, models, APIs, data
   flows, privacy boundaries, storage, configuration or deployment change.
