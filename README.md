@@ -408,11 +408,14 @@ The server exposes `search` and `get_message` for `TELEGRAM_TEST_CHAT_ID`. Searc
 
 ### Code map
 
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module map, data flows, model boundaries, database tables and deployment settings.
+
 | Files | Responsibility |
 | --- | --- |
 | `settings.py`, `database.py` | Environment and file settings, database access |
 | `telegram_collect.py`, `telegram_embed_worker.py` | Polling, edit handling and local passage indexing |
-| `semantic_search.py`, `embeddings.py`, `history_dates.py` | Retrieval, Voyage requests and Russian date parsing in Europe/Berlin |
+| `semantic_search.py`, `minilm.py`, `history_dates.py`, `glossary/` | Local chat retrieval, query normalization and Russian date parsing in Europe/Berlin |
+| `knowledge/`, `embeddings.py` | Public document retrieval and Voyage requests |
 | `telegram_reply.py`, `reply_protocol.py`, `reply_format.py` | Answer workflow, model output validation and Telegram rendering |
 | `embedding_usage.py`, `subq_usage.py`, `budget_alerts.py` | Spending limits, reservations and warnings |
 
