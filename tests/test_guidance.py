@@ -6,16 +6,18 @@ from unittest.mock import patch
 from src.librarian import knowledge
 from src.librarian.answers.evidence import facts
 from src.librarian.answers.telegram_reply import TelegramReplies
-from src.librarian.knowledge.sync import SIGNATURES, extract
+from src.librarian.knowledge.sync import SIGNATURES, chunks, extract
 from src.librarian.knowledge.topics import GUIDE_HINTS, topic
 from src.librarian.privacy.redaction import CleanText
 
 
 class GuideTests(TestCase):
     def test_scoped_agency_content(self):
-        self.assertEqual(len(knowledge.SOURCES), 93)
+        self.assertEqual(len(knowledge.SOURCES), 96)
         self.assertEqual(set(SIGNATURES), knowledge.GUIDES.keys())
         for code, label in SIGNATURES.items():
+            if code == "ba_eks":
+                continue
             body = label + " " + ("Substantive information. " * 12)
             html = f"<main><nav>Menu</nav><div id='content'><div class='article-text'>Index<h2>FAQ</h2>{body}<script>ignore</script></div></div></main>"
             text = extract(('<meta charset="utf-8">' + html).encode(), code)
@@ -26,6 +28,21 @@ class GuideTests(TestCase):
                 self.assertNotIn("Index", text)
             with self.assertRaises(ValueError):
                 extract(b"<main>Maintenance</main>", code)
+
+    def test_eks_pages_and_invalid_documents(self):
+        for raw in (b"<main>Unavailable</main>", b"%PDF-broken"):
+            with self.assertRaises(ValueError):
+                extract(raw, "ba_eks")
+        with patch("pypdf.PdfReader") as reader:
+            first, second = reader.return_value.pages = [reader.first, reader.second]
+            first.extract_text.return_value = SIGNATURES["ba_eks"] + " a" * 150
+            second.extract_text.return_value = " b" * 150
+            parts = list(chunks("EKS", extract(b"%PDF-test", "ba_eks")))
+            self.assertEqual(len(parts), 2)
+            self.assertTrue(parts[1].startswith("EKS (Seite 2)"))
+            first.extract_text.return_value = "wrong " * 100
+            with self.assertRaises(ValueError):
+                extract(b"%PDF-test", "ba_eks")
 
     def test_topic_and_source_mapping(self):
         self.assertEqual({code for code, _ in GUIDE_HINTS.values()}, knowledge.GUIDES.keys())

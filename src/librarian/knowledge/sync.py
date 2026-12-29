@@ -2,6 +2,7 @@
 
 import hashlib
 import time
+from io import BytesIO
 from urllib.request import HTTPRedirectHandler, build_opener
 
 from bs4 import BeautifulSoup
@@ -19,6 +20,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 SIGNATURES = {
+    "elster_euer": "Anleitung zur EÜR 2025",
+    "ba_eks": "Ausfüllhinweise zur Anlage EKS",
+    "tk_income": "Einkommensteuerbescheid",
     "elster": "Fragebogen zur steuerlichen Erfassung",
     "elster_start": "Steuernummer",
     "ba": "Einstiegsgeld",
@@ -48,7 +52,27 @@ def guidance(page, code):
     return body
 
 
+def eks_pages(raw: bytes) -> list[str]:
+    from pypdf import PdfReader
+
+    if not raw.startswith(b"%PDF-"):
+        raise ValueError("Expected EKS PDF")
+    try:
+        pdf = PdfReader(BytesIO(raw), strict=True)
+        if not 1 <= len(pdf.pages) <= 20:
+            raise ValueError("Unexpected EKS page count")
+        pages = [" ".join(page.extract_text().split()) for page in pdf.pages]
+    except Exception as exc:
+        # Malformed documents must not prevent checks of unrelated sources.
+        raise ValueError("Unreadable EKS PDF") from exc
+    if SIGNATURES["ba_eks"] not in pages[0] or any(not 200 <= len(p) <= 20000 for p in pages):
+        raise ValueError("Unexpected EKS content")
+    return pages
+
+
 def extract(raw: bytes, code: str) -> str:
+    if code == "ba_eks":
+        return "\f".join(eks_pages(raw))
     page = BeautifulSoup(raw, "html.parser")
     if code in GUIDES:
         return guidance(page, code)
@@ -62,6 +86,10 @@ def extract(raw: bytes, code: str) -> str:
 
 
 def chunks(title, body):
+    if "\f" in body:
+        for i, page in enumerate(body.split("\f"), 1):
+            yield from chunks(f"{title} (Seite {i})", page)
+        return
     for start in range(0, len(body), 780):
         yield title + "\n" + body[start : start + 900]
         if start + 900 >= len(body):

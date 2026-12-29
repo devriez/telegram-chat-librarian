@@ -1,0 +1,11 @@
+[Unit]
+Description=Notify the paired operator of a public document refresh failure
+
+[Service]
+Type=oneshot
+User=@OPERATOR@
+TimeoutStartSec=45
+NoNewPrivileges=yes
+PrivateTmp=yes
+WorkingDirectory=/usr/local/lib/vps-backup
+ExecStart=/usr/bin/python3 -E -s -c "import notify,sys; sys.exit(not notify.send('Не удалось полностью обновить базу документов бота. Проверьте журнал chat-knowledge.service на VPS.'))"

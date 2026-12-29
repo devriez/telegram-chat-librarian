@@ -46,3 +46,20 @@ marker, then remove only `/var/lib/chat-deploy/failed` and start the service.
 Re-enable with `sudo systemctl enable --now chat-deploy.timer`.
 
 Run offline tests with `python3 -m unittest discover -s scripts/deploy`.
+
+## Weekly public document refresh
+
+After deployment, run `./scripts/deploy/Knowledge.command` on macOS and enter
+sudo credentials in Terminal. Requires the existing paired VPS backup notifier,
+deployed Compose configuration, Voyage key and token allowance. The installer
+enables a persistent Sunday 05:30 Europe/Berlin timer and starts one refresh.
+It can incur indexing charges. No budget or routing settings are changed.
+New topics require their first successful vector sync before use.
+
+Run `systemctl list-timers chat-knowledge.timer` and
+`systemctl show chat-knowledge.service -p ActiveState -p Result -p ExecMainStatus`
+on the VPS. A completed successful job is inactive with exit status 0.
+Check `sudo journalctl -u chat-knowledge.service -u chat-knowledge-alert.service -n 30`
+for failed downloads, timeouts or alert delivery errors. Partial imports also
+trigger a private Telegram alert. A powered-off VPS cannot send an alert.
+Use `sudo systemctl disable --now chat-knowledge.timer` to stop future runs.

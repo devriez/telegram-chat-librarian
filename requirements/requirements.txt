@@ -1,3 +1,4 @@
 psycopg[binary]>=3.2,<4
 tzdata
 beautifulsoup4>=4.13,<5
+pypdf>=7.4.2,<8

@@ -21,9 +21,9 @@ class TopicIndexTests(TestCase):
             "request_vectors",
             side_effect=lambda batch, *a, **kw: [VECTOR] * len(batch),
         ) as api:
-            self.assertEqual(index_topics.sync_topics(db), 70)
+            self.assertEqual(index_topics.sync_topics(db), 73)
             self.assertEqual(index_topics.sync_topics(db), 0)
-        self.assertEqual([len(c.args[0]) for c in api.call_args_list], [32, 32, 6])
+        self.assertEqual([len(c.args[0]) for c in api.call_args_list], [32, 32, 9])
         self.assertEqual([s for c in api.call_args_list for s in c.args[0]], list(TOPICS.values()))
         for c in api.call_args_list:
             self.assertEqual(c.args[1], "query")

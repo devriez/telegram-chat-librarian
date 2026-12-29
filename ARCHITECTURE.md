@@ -187,7 +187,12 @@ the exact `VPS_*` mappings. Some names differ beyond the prefix.
   control model access, reasoning effort and total spending.
 - **Public retrieval** — `VOYAGE_API_KEY`, `VOYAGE_RPM` and `VOYAGE_TOKEN_LIMIT`
   govern embeddings. Run [src.librarian.knowledge.sync](src/librarian/knowledge/sync.py) explicitly before
-  enabling `KNOWLEDGE_ENABLED`. Sync can incur charges and has no built-in timer.
+  enabling `KNOWLEDGE_ENABLED`. Sync can incur charges. The optional
+  [VPS timer](scripts/deploy/chat-knowledge.timer) runs a separate Compose bot
+  container weekly using the deployed configuration. A failed service triggers a
+  fixed private alert via the host backup notifier. No document text is sent in alerts.
+  The sync worker uses pypdf for the approved EKS guide only. It splits by page
+  before chunking and sends public passages to Voyage under the existing budget.
 - **Glossary** — `GLOSSARY_AUTO` enables the collector's scheduled thread.
   `GLOSSARY_MIN_USES`, `GLOSSARY_MIN_MESSAGES` and `GLOSSARY_MIN_AUTHORS` filter
   candidates. `GLOSSARY_BUDGET_USD` limits monthly spending within the total.

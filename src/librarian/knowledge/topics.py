@@ -75,6 +75,9 @@ Gründungszuschuss Arbeitslosengeld Voraussetzungen Restanspruch 150 Tage
 Deutsche Rentenversicherung Clearingstelle Statusfeststellung Antrag Online-Formular
 DRV Statusfeststellungsverfahren Antrag beide Vertragsparteien Auftraggeber Auftragnehmer
 DRV Statusfeststellungsverfahren Dauer beschleunigen Unterlagen
+ELSTER Anleitung Anlage EÜR 2025 Zeilen Betriebseinnahmen Betriebsausgaben
+Jobcenter Anlage EKS vorläufige abschließende Erklärung Betriebseinnahmen Betriebsausgaben
+Techniker Krankenkasse Selbstständige Beiträge Einkommen nachweisen Einkommensteuerbescheid
 """.strip().splitlines(),
         1,
     )
@@ -96,6 +99,9 @@ def topic(ids: list[int]) -> str:
 # Distinguish sections within long agency FAQs with fixed public terms.
 # Voyage still ranks the remaining passages and breaks lexical ties.
 GUIDE_HINTS = {
+    71: ("elster_euer", "Betriebsausgaben|Betriebseinnahmen"),
+    72: ("ba_eks", "vorläufig|abschließend"),
+    73: ("tk_income", "Einkommensteuerbescheid"),
     56: ("elster", "Leitung"),
     57: ("elster_start", "Fragebogen"),
     58: ("elster_start", "Zertifikat"),

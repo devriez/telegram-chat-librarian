@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly public document check
+
+[Timer]
+OnCalendar=Sun *-*-* 05:30:00 Europe/Berlin
+Persistent=true
+
+[Install]
+WantedBy=timers.target

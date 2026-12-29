@@ -104,19 +104,24 @@ Delivery failures do not advance the conversation.
 
 ### Optional German law and agency search
 
-The index covers 86 federal law sections and seven approved guidance pages from
-ELSTER, BMF, Bundesagentur für Arbeit and Deutsche Rentenversicherung. SubQ
-receives the document type in each result. The public topic menu has 70 entries.
+The index covers 86 federal law sections and ten approved guides from
+ELSTER, BMF, Bundesagentur für Arbeit, Deutsche Rentenversicherung and TK. SubQ
+receives the document type in each result. The public topic menu has 73 entries.
 Apply migrations 09 and 11, rebuild the bot image and make sure the database is running.
 Set a Voyage key, token allowance and RPM limit. Import explicitly with
 `docker compose run --rm --no-deps -T bot python -m src.librarian.knowledge.sync`.
 Use the appropriate Compose file and environment for the target installation.
 The command makes paid API requests for new or changed passages and topic
-phrases. For an existing document index, prepare only the 70 query vectors
+phrases. For an existing document index, prepare only the 73 query vectors
 with `docker compose run --rm --no-deps -T bot python -m src.librarian.knowledge.index_topics`.
 Repeat after changes to the menu or encoder. Unchanged entries cost no tokens.
 Collector startup only creates the table. It never calls Voyage to fill it. Review
-unavailable sections and repeat the sync periodically. No timer is installed.
+unavailable sections and repeat the sync periodically. On the VPS the optional
+[weekly timer](scripts/deploy/README.md#weekly-public-document-refresh) runs on Sundays
+at 05:30 Europe/Berlin and reports failures privately. Local sync remains manual.
+The EÜR guide is specific to 2025. Review the URL when the next edition appears.
+TK guidance describes that insurer's process. Only the approved Jobcenter EKS
+PDF is parsed with pypdf, with page numbers in passage text.
 Sections last checked more than 31 days ago are excluded.
 
 After a successful import set `KNOWLEDGE_ENABLED=1` or `VPS_KNOWLEDGE_ENABLED=1`

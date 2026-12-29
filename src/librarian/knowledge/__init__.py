@@ -14,6 +14,9 @@ ROOT = Path(__file__).parent
 MODEL = "voyage-4-large"
 # Only reviewed URLs may be fetched. The CSV also contains unapproved candidates.
 GUIDES = {
+    "tk_income": "https://www.tk.de/techniker/versicherung/gut-versichert-in-jeder-lebenslage/versichert-als-selbststaendige/einkommen-nachweisen-und-berechnen-2007146",
+    "ba_eks": "https://www.arbeitsagentur.de/datei/hinweis-selbstaendige_ba015224.pdf",
+    "elster_euer": "https://www.elster.de/elsterweb/helpGlobal?themaGlobal=help_euer_ufa_77_2025",
     "elster": "https://www.elster.de/eportal/formulare-leistungen/alleformulare/fseeun",
     "ba": "https://www.arbeitsagentur.de/grundsicherung/arbeit-finden/einstiegsgeld-selbststaendigkeit",
     "bmf": "https://www.bundesfinanzministerium.de/Content/DE/FAQ/e-rechnung.html",

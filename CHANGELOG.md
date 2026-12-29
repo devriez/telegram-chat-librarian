@@ -6,6 +6,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
+- Add ELSTER EÜR 2025, Jobcenter EKS and TK income guidance, plus an optional weekly VPS refresh with private failure alerts.
+
 - Add concurrent chat and topic retrieval, bounded retries and partial evidence handling to C. Compare B and C on 100 fresh paired cases without a calculator.
 
 - Add a local single-policy agent experiment and a synthetic three-way comparison for offline evaluation.

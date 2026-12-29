@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh approved public documents and topic vectors
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+OnFailure=chat-knowledge-alert.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=45min
+UMask=0077
+ExecStart=/usr/bin/docker compose --project-directory /opt/projects/chat-bot --env-file /opt/projects/chat-bot/.env.vps -f /var/lib/chat-deploy/compose.vps.yaml --profile live run --pull never --rm --no-deps -T bot python -u -m src.librarian.knowledge.sync
