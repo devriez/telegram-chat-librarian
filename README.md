@@ -418,6 +418,10 @@ The server exposes `search` and `get_message` for `TELEGRAM_TEST_CHAT_ID`. Searc
 
 ## VPS deployment
 
+For automated deployments, verify that CI passed for the exact commit at the
+tip of `main`. After rollout, compare the deployed commit with that SHA and
+confirm that only one Telegram collector is running.
+
 `compose.vps.yaml` uses a separate database without fixtures, a separate `.env.vps` file and `.vps-data/`. Set `VPS_DB_PASSWORD` and use the VPS variable names listed in the Compose file. Both spending limits default to zero. Put the pinned model files in `.vps-data/nym-small/` and `.vps-data/minilm/`. The bot and both models run only under the `live` profile.
 
 ```sh
