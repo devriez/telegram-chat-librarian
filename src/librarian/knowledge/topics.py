@@ -78,6 +78,15 @@ DRV Statusfeststellungsverfahren Dauer beschleunigen Unterlagen
 ELSTER Anleitung Anlage EÜR Zeilen Betriebseinnahmen Betriebsausgaben
 Jobcenter Anlage EKS vorläufige abschließende Erklärung Betriebseinnahmen Betriebsausgaben
 Techniker Krankenkasse Selbstständige Beiträge Einkommen nachweisen Einkommensteuerbescheid
+SGB II § 11b Jobcenter Absetzbeträge Freibetrag Erwerbseinkommen
+SGB II § 41a Jobcenter vorläufige Entscheidung abschließende Feststellung Erstattung
+AO § 108 Fristen und Termine Samstag Sonntag Feiertag
+AO § 122 Bekanntgabe Verwaltungsakt Steuerbescheid Zugang Post
+EStG § 7g Investitionsabzugsbeträge Sonderabschreibungen kleine und mittlere Betriebe
+UStG § 18j OSS One Stop Shop innergemeinschaftlicher Fernverkauf besonderes Besteuerungsverfahren
+DRV Scheinselbstständigkeit erkennen Weisungen Auftraggeber unternehmerisches Risiko
+Techniker Krankenkasse nebenberuflich selbstständig Beschäftigung Krankenversicherung
+Techniker Krankenkasse Beitrag reduzieren sinkender Gewinn Krankengeld Selbstständige
 """.strip().splitlines(),
         1,
     )
@@ -102,6 +111,9 @@ GUIDE_HINTS = {
     71: ("elster_euer", "Betriebsausgaben|Betriebseinnahmen"),
     72: ("ba_eks", "vorläufig|abschließend"),
     73: ("tk_income", "Einkommensteuerbescheid"),
+    80: ("drv_status", "unternehmerische Risiko|Weisungen"),
+    81: ("tk_side", "nebenberuflich selbstständig"),
+    82: ("tk_reduce", "Gewinn|Krankengeld"),
     56: ("elster", "Leitung"),
     57: ("elster_start", "Fragebogen"),
     58: ("elster_start", "Zertifikat"),

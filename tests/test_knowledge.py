@@ -34,7 +34,7 @@ class PublicTests(TestCase):
         self.addCleanup(mask.stop)
 
     def test_strict_topics(self):
-        self.assertEqual(len(knowledge.LAWS), 86)
+        self.assertEqual(len(knowledge.LAWS), 92)
         for value in [
             True,
             None,

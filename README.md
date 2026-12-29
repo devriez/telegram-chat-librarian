@@ -104,15 +104,15 @@ Delivery failures do not advance the conversation.
 
 ### Optional German law and agency search
 
-The index covers 86 federal law sections and eleven initial guides from
+The index covers 92 federal law sections and fourteen initial guides from
 ELSTER, BMF, Bundesagentur für Arbeit, Deutsche Rentenversicherung and TK. SubQ
-receives the document type in each result. The public topic menu has 73 entries.
+receives the document type in each result. The public topic menu has 82 entries.
 Apply migrations 09 and 11, rebuild the bot image and make sure the database is running.
 Set a Voyage key, token allowance and RPM limit. Import explicitly with
 `docker compose run --rm --no-deps -T bot python -m src.librarian.knowledge.sync`.
 Use the appropriate Compose file and environment for the target installation.
 The command makes paid API requests for new or changed passages and topic
-phrases. For an existing document index, prepare only the 73 query vectors
+phrases. For an existing document index, prepare only the 82 query vectors
 with `docker compose run --rm --no-deps -T bot python -m src.librarian.knowledge.index_topics`.
 Repeat after changes to the menu or encoder. Unchanged entries cost no tokens.
 Collector startup only creates the table. It never calls Voyage to fill it. Review

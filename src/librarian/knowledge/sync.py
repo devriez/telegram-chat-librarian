@@ -20,6 +20,9 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 SIGNATURES = {
+    "drv_status": "Scheinselbstständigkeit erkennen",
+    "tk_side": "nebenberuflich selbstständig",
+    "tk_reduce": "Beitrag als hauptberuflich",
     "ba_eks": "Ausfüllhinweise zur Anlage EKS",
     "tk_income": "Einkommensteuerbescheid",
     "elster": "Fragebogen zur steuerlichen Erfassung",

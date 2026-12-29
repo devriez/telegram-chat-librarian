@@ -107,6 +107,7 @@ printed decisions even when the script exits successfully.
 | SRC-05 | Open | Decide which public Telegram channels, if any, may be searched on demand and linked. Keep automatic channel and comment collection off. Forwarding or masking a post alone grants no permission to index it. |
 | SRC-08 | Implemented | Preserve EÜR 2025, index 2026 and automatically admit validated annual ELSTER EÜR guides. Respect requested years and default to the latest fresh edition. Report newly listed documents privately after a silent baseline. Never auto-index discovery links. See [edition tests](tests/test_editions.py) and [catalogue tests](scripts/deploy/test_discovery.py). |
 | SRC-07 | Implemented | Refresh approved VPS documents weekly and notify the paired operator privately on failure, including partial imports. Include ELSTER EÜR 2025, Jobcenter EKS and TK income guidance. Keep the EKS page number in indexed text. Check [extraction](tests/test_guidance.py) and [timer status](scripts/deploy/README.md#weekly-public-document-refresh). |
+| SRC-09 | Implemented | Cover SGB II §§ 11b and 41a, AO §§ 108 and 122, EStG § 7g, UStG § 18j, DRV employment status guidance and TK guidance on secondary self-employment and contribution reductions. Preserve existing topic IDs and distinguish law from guidance. See [source tests](tests/test_guidance.py). |
 | SRC-06 | Deferred | Keep a separate translation service and additional reranking stage outside the first release. |
 
 [Public retrieval tests](tests/test_knowledge.py) · [Agency guidance tests](tests/test_guidance.py)

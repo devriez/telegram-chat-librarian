@@ -13,7 +13,7 @@ from src.librarian.privacy.redaction import CleanText
 
 class GuideTests(TestCase):
     def test_scoped_agency_content(self):
-        self.assertEqual(len(knowledge.SOURCES), 97)
+        self.assertEqual(len(knowledge.SOURCES), 106)
         self.assertEqual(set(SIGNATURES), knowledge.GUIDES.keys() - knowledge.editions().keys())
         for code, label in SIGNATURES.items():
             if code == "ba_eks":
@@ -28,6 +28,20 @@ class GuideTests(TestCase):
                 self.assertNotIn("Index", text)
             with self.assertRaises(ValueError):
                 extract(b"<main>Maintenance</main>", code)
+
+    def test_new_topics_match_approved_sources(self):
+        for number, code in enumerate(
+            ("sgb_2_11b", "sgb_2_41a", "ao_1977_108", "ao_1977_122", "estg_7g", "ustg_1980_18j"), 74
+        ):
+            title, url = knowledge.LAWS[code]
+            section = code.rsplit("_", 1)[1]
+            self.assertTrue(url.endswith(f"/__{section}.html"))
+            self.assertIn(f"§ {section} ", title)
+            self.assertIn(f"§ {section} ", topic([number]))
+        for number, code in enumerate(("drv_status", "tk_side", "tk_reduce"), 80):
+            self.assertEqual(GUIDE_HINTS[number][0], code)
+            with self.assertRaises(ValueError):
+                extract(b"<main>" + b"Different page " * 30 + b"</main>", code)
 
     def test_eks_pages_and_invalid_documents(self):
         for raw in (b"<main>Unavailable</main>", b"%PDF-broken"):

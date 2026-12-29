@@ -15,6 +15,9 @@ ROOT = Path(__file__).parent
 MODEL = "voyage-4-large"
 # Only reviewed URLs may be fetched. The CSV also contains unapproved candidates.
 GUIDES = {
+    "drv_status": "https://www.deutsche-rentenversicherung.de/DRV/DE/Rente/Arbeitnehmer-und-Selbststaendige/03_Selbststaendige/scheinselbststaendigkeit",
+    "tk_side": "https://www.tk.de/techniker/versicherung/gut-versichert-in-jeder-lebenslage/versichert-als-selbststaendige/nebenberuflich-selbststaendig-krankenversicherung-2007040",
+    "tk_reduce": "https://www.tk.de/techniker/versicherung/gut-versichert-in-jeder-lebenslage/versichert-als-selbststaendige/hauptberuflich-selbststaendig-beitrag-reduzieren-2007018",
     "tk_income": "https://www.tk.de/techniker/versicherung/gut-versichert-in-jeder-lebenslage/versichert-als-selbststaendige/einkommen-nachweisen-und-berechnen-2007146",
     "ba_eks": "https://www.arbeitsagentur.de/datei/hinweis-selbstaendige_ba015224.pdf",
     "elster_euer_2026": "https://www.elster.de/elsterweb/helpGlobal?themaGlobal=help_euer_ufa_77_2026",

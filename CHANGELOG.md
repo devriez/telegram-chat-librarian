@@ -6,6 +6,7 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
+- Add six federal law sections and three DRV and TK guides covering Jobcenter decisions, tax deadlines, investment deductions, EU distance sales and self-employment.
 - Index EÜR 2026 and future validated annual guides. Select editions by year and send new official catalogue links privately for review.
 - Add ELSTER EÜR 2025, Jobcenter EKS and TK income guidance, plus an optional weekly VPS refresh with private failure alerts.
 

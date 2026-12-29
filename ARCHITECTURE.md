@@ -67,7 +67,9 @@ same revision and reject mismatches.
 3. For chat search the glossary normalizes the query before PostgreSQL
    keyword lookup and MiniLM retrieval. Keywords still work during a local
    vector outage. With `KNOWLEDGE_ENABLED=1`, [topics.py](src/librarian/knowledge/topics.py)
-   restricts public retrieval to known topics. The [topic indexer](src/librarian/knowledge/index_topics.py)
+   restricts public retrieval to known topics. Topics 74–79 cover six additional
+   sections of SGB II, AO, EStG and UStG. Topics 80–82 prefer the corresponding
+   DRV and TK guidance on employment status, side businesses and lower contributions. The [topic indexer](src/librarian/knowledge/index_topics.py)
    encodes fixed German phrases as queries during explicit sync. Search checks
    the model and exact phrase for every selected ID, ranks one to three topics
    independently and merges their results in round-robin order. Keep up to
