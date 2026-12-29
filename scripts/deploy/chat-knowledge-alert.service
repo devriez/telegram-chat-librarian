@@ -8,4 +8,4 @@ TimeoutStartSec=45
 NoNewPrivileges=yes
 PrivateTmp=yes
 WorkingDirectory=/usr/local/lib/vps-backup
-ExecStart=/usr/bin/python3 -E -s -c "import notify,sys; sys.exit(not notify.send('Не удалось полностью обновить базу документов бота. Проверьте журнал chat-knowledge.service на VPS.'))"
+ExecStart=/usr/bin/python3 -E -s -c "import notify,sys; sys.exit(not notify.send('Не удалось полностью обновить базу документов бота. Проверьте журналы chat-knowledge.service и chat-discovery.service на VPS.'))"

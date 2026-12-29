@@ -85,7 +85,7 @@ class PublicTests(TestCase):
                 "group", "А какой срок по закону?", turn=Turn(quoted_id=2345)
             )
         chat.assert_not_called()
-        lookup.assert_called_once_with([27])
+        lookup.assert_called_once_with([27], ())
         self.assertIn(LAW["url"], answer)
         self.assertNotIn("t.me", answer)
         self.assertEqual(llm.call_count, 2)

@@ -477,7 +477,9 @@ class TelegramReplies:
                     searches.add(key)
                 if topics:
                     searches.add(("public", tuple(topics), None))
-                rows, laws = routing.retrieve(local_lookup if chat_allowed else None, topics)
+                rows, laws = routing.retrieve(
+                    local_lookup if chat_allowed else None, topics, question
+                )
                 if chat_allowed and quoted and not steps and not since and not until:
                     # Include the parent even if the user's question contains no search terms.
                     rows = [r for r in rows if r["message_id"] != turn.quoted_id] + [quoted]

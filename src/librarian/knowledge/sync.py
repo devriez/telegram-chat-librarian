@@ -8,7 +8,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 from bs4 import BeautifulSoup
 
 from src.librarian.embeddings.embeddings import request_vectors
-from src.librarian.knowledge import GUIDES, MODEL, SOURCES
+from src.librarian.knowledge import GUIDES, MODEL, SOURCES, editions
 from src.librarian.knowledge.index_topics import sync_topics
 from src.librarian.storage.database import connect
 from src.librarian.usage.embedding_usage import RateLimited
@@ -20,7 +20,6 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 SIGNATURES = {
-    "elster_euer": "Anleitung zur EÜR 2025",
     "ba_eks": "Ausfüllhinweise zur Anlage EKS",
     "tk_income": "Einkommensteuerbescheid",
     "elster": "Fragebogen zur steuerlichen Erfassung",
@@ -31,6 +30,10 @@ SIGNATURES = {
     "drv": "Clearingstelle",
     "drv_faq": "Statusfeststellungsverfahren",
 }
+
+
+class NotPublished(ValueError):
+    """ELSTER serves the empty help shell before a guide is published."""
 
 
 def guidance(page, code):
@@ -47,7 +50,24 @@ def guidance(page, code):
         for sibling in list(first.previous_siblings):
             sibling.extract()
     body = " ".join(node.get_text(" ", strip=True).replace("­", "").replace("‑", "-").split())
-    if not 200 <= len(body) <= 120000 or SIGNATURES[code] not in body:
+    if code.startswith("elster_euer"):
+        year = editions()[code][0][-4:]
+        heading = node.find("h2")
+        if (
+            not heading
+            and not node.select_one(".global-help__block")
+            and "Zurück zur Übersicht" in body
+        ):
+            raise NotPublished
+        if (
+            not heading
+            or " ".join(heading.stripped_strings) != f"Anleitung zur EÜR {year}"
+            or not node.select_one("#euerHauptvordruck")
+            or not all(term in body for term in ("Betriebseinnahmen", "Betriebsausgaben"))
+            or not 10000 <= len(body) <= 180000
+        ):
+            raise ValueError("Unexpected EÜR edition")
+    elif not 200 <= len(body) <= 120000 or SIGNATURES[code] not in body:
         raise ValueError("Unexpected guidance page")
     return body
 
@@ -74,7 +94,7 @@ def extract(raw: bytes, code: str) -> str:
     if code == "ba_eks":
         return "\f".join(eks_pages(raw))
     page = BeautifulSoup(raw, "html.parser")
-    if code in GUIDES:
+    if code in GUIDES or code in editions():
         return guidance(page, code)
     node = page.select_one(".jnhtml")
     if not node or not page.select_one(".jnenbez"):
@@ -104,10 +124,13 @@ def sync():
     opener = build_opener(NoRedirect())
     pending = {}
     failures = []
+    sources = SOURCES | editions()
     with connect() as db:
+        known = {row[0] for row in db.execute("SELECT code FROM public_laws")}
+
         print("Topics encoded", sync_topics(db), flush=True)
-        db.execute("UPDATE public_laws SET active=false WHERE NOT (code=ANY(%s))", (list(SOURCES),))
-        for code, (title, url) in SOURCES.items():
+        db.execute("UPDATE public_laws SET active=false WHERE NOT (code=ANY(%s))", (list(sources),))
+        for code, (title, url) in sources.items():
             time.sleep(0.35)
             try:
                 with opener.open(url, timeout=12) as response:
@@ -116,6 +139,12 @@ def sync():
                         raise ValueError("Oversized document")
                     body = extract(raw, code)
             except (OSError, ValueError) as exc:
+                if (
+                    code not in known
+                    and code not in SOURCES
+                    and (isinstance(exc, NotPublished) or getattr(exc, "code", 0) == 404)
+                ):
+                    continue
                 failures.append(code)
                 print("Unavailable", code, type(exc).__name__, flush=True)
                 if isinstance(exc, ValueError) or getattr(exc, "code", 0) in (404, 410):
@@ -153,7 +182,7 @@ def sync():
             vectors.update(zip(batch, map(str, values), strict=True))
         with db.transaction():
             for code, (revision, parts) in pending.items():
-                title, url = SOURCES[code]
+                title, url = sources[code]
                 db.execute(
                     """INSERT INTO public_laws(code,title,url,revision) VALUES (%s,%s,%s,%s)
                     ON CONFLICT(code) DO UPDATE SET title=excluded.title,url=excluded.url,

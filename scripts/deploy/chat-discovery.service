@@ -1,0 +1,14 @@
+[Unit]
+Description=Report new public document links to the paired operator
+Wants=network-online.target
+After=network-online.target
+OnFailure=chat-knowledge-alert.service
+
+[Service]
+Type=oneshot
+User=@OPERATOR@
+TimeoutStartSec=10min
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/python3 -I /usr/local/lib/chat-knowledge/discovery.py

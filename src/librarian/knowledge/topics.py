@@ -75,7 +75,7 @@ Gründungszuschuss Arbeitslosengeld Voraussetzungen Restanspruch 150 Tage
 Deutsche Rentenversicherung Clearingstelle Statusfeststellung Antrag Online-Formular
 DRV Statusfeststellungsverfahren Antrag beide Vertragsparteien Auftraggeber Auftragnehmer
 DRV Statusfeststellungsverfahren Dauer beschleunigen Unterlagen
-ELSTER Anleitung Anlage EÜR 2025 Zeilen Betriebseinnahmen Betriebsausgaben
+ELSTER Anleitung Anlage EÜR Zeilen Betriebseinnahmen Betriebsausgaben
 Jobcenter Anlage EKS vorläufige abschließende Erklärung Betriebseinnahmen Betriebsausgaben
 Techniker Krankenkasse Selbstständige Beiträge Einkommen nachweisen Einkommensteuerbescheid
 """.strip().splitlines(),

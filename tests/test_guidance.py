@@ -13,8 +13,8 @@ from src.librarian.privacy.redaction import CleanText
 
 class GuideTests(TestCase):
     def test_scoped_agency_content(self):
-        self.assertEqual(len(knowledge.SOURCES), 96)
-        self.assertEqual(set(SIGNATURES), knowledge.GUIDES.keys())
+        self.assertEqual(len(knowledge.SOURCES), 97)
+        self.assertEqual(set(SIGNATURES), knowledge.GUIDES.keys() - knowledge.editions().keys())
         for code, label in SIGNATURES.items():
             if code == "ba_eks":
                 continue
@@ -45,7 +45,11 @@ class GuideTests(TestCase):
                 extract(b"%PDF-test", "ba_eks")
 
     def test_topic_and_source_mapping(self):
-        self.assertEqual({code for code, _ in GUIDE_HINTS.values()}, knowledge.GUIDES.keys())
+        self.assertEqual(
+            {code for code, _ in GUIDE_HINTS.values()}
+            | (knowledge.editions().keys() & knowledge.GUIDES.keys()),
+            knowledge.GUIDES.keys(),
+        )
         for i in GUIDE_HINTS:
             self.assertTrue(topic([i]))
         with self.assertRaises(ValueError):

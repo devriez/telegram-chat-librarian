@@ -59,7 +59,20 @@ New topics require their first successful vector sync before use.
 Run `systemctl list-timers chat-knowledge.timer` and
 `systemctl show chat-knowledge.service -p ActiveState -p Result -p ExecMainStatus`
 on the VPS. A completed successful job is inactive with exit status 0.
-Check `sudo journalctl -u chat-knowledge.service -u chat-knowledge-alert.service -n 30`
+Check `sudo journalctl -u chat-discovery.service -u chat-knowledge.service -u chat-knowledge-alert.service -n 30`
 for failed downloads, timeouts or alert delivery errors. Partial imports also
 trigger a private Telegram alert. A powered-off VPS cannot send an alert.
 Use `sudo systemctl disable --now chat-knowledge.timer` to stop future runs.
+
+The same job starts `chat-discovery.service` independently. Reinstall with
+`Knowledge.command` after changing the host script or units. The first successful
+scan of each listing is silent. Later new URLs are sent to the paired Telegram
+recipient. Undelivered links are retried on the next run. Keep
+`~/.local/state/chat-knowledge/catalogues.json` to preserve this history.
+Check `systemctl show chat-discovery.service -p Result -p ExecMainStatus`.
+
+Coverage is limited to links visible during weekly checks on ELSTER's form list,
+BMF VAT letters, selected BA self-employment downloads, DRV and TK self-employment
+listings, and the contents pages of 18 indexed statutes. Rotating pages can miss
+short-lived entries. A new URL may represent a moved document. Review before
+adding it. Only ELSTER EÜR uses automatic year-based URL expansion.

@@ -78,7 +78,8 @@ class AgentTests(TestCase):
             both.wait()
             return [ROW]
 
-        def public(ids):
+        def public(ids, years):
+            self.assertEqual(years, ())
             both.wait()
             return [DOC]
 

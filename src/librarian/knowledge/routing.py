@@ -125,18 +125,19 @@ def group_intent(
     return Sources(sources.chat or history_required, sources.topics)
 
 
-def lookup(ids):
+def lookup(ids, years=()):
     try:
-        return search_knowledge(ids)
+        return search_knowledge(ids, years)
     except (EmbeddingError, OSError, ValueError, subprocess.SubprocessError):
         return None
 
 
-def retrieve(chat_search, ids):
+def retrieve(chat_search, ids, question=""):
     if not ids:
         return chat_search(), []
+    years = tuple(int(y) for y in re.findall(r"(?<!\d)20[0-9]{2}(?!\d)", question))
     if not chat_search:
-        return [], lookup(ids)
+        return [], lookup(ids, years)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(lookup, ids)
+        future = pool.submit(lookup, ids, years)
         return chat_search(), future.result()

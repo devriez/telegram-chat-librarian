@@ -3,6 +3,7 @@
 import csv
 import json
 import re
+from datetime import date
 from itertools import zip_longest
 from pathlib import Path
 
@@ -16,6 +17,7 @@ MODEL = "voyage-4-large"
 GUIDES = {
     "tk_income": "https://www.tk.de/techniker/versicherung/gut-versichert-in-jeder-lebenslage/versichert-als-selbststaendige/einkommen-nachweisen-und-berechnen-2007146",
     "ba_eks": "https://www.arbeitsagentur.de/datei/hinweis-selbstaendige_ba015224.pdf",
+    "elster_euer_2026": "https://www.elster.de/elsterweb/helpGlobal?themaGlobal=help_euer_ufa_77_2026",
     "elster_euer": "https://www.elster.de/elsterweb/helpGlobal?themaGlobal=help_euer_ufa_77_2025",
     "elster": "https://www.elster.de/eportal/formulare-leistungen/alleformulare/fseeun",
     "ba": "https://www.arbeitsagentur.de/grundsicherung/arbeit-finden/einstiegsgeld-selbststaendigkeit",
@@ -37,12 +39,30 @@ SOURCES = LAWS | {
 }
 
 
-def rank(vector=None, *, lexical=None, topics=()):
+def editions() -> dict[str, tuple[str, str]]:
+    """Only the year may vary. Preserve the original 2025 database key."""
+    return {
+        "elster_euer" if year == 2025 else f"elster_euer_{year}": (
+            f"ELSTER – Anleitung zur EÜR {year}",
+            f"https://www.elster.de/elsterweb/helpGlobal?themaGlobal=help_euer_ufa_77_{year}",
+        )
+        for year in range(2025, max(date.today().year, 2026) + 2)
+    }
+
+
+def rank(vector=None, *, lexical=None, topics=(), years=()):
+    annual = editions()
+    approved = SOURCES | annual
+    # Use only codes from the fixed template, never question text in SQL.
+    choices = [code for code, (title, _) in annual.items() if not years or int(title[-4:]) in years]
+    allowed = ",".join(f"'{code}'" for code in choices) or "NULL"
+    limit = "" if years else "LIMIT 1"
     hints = [
-        (code, term)
+        (candidate, term)
         for i in topics
         if i in GUIDE_HINTS
         for code, terms in [GUIDE_HINTS[i]]
+        for candidate in (choices if code == "elster_euer" else [code])
         for term in terms.split("|")
     ]
     payload = json.dumps(hints).encode().hex()
@@ -59,10 +79,15 @@ def rank(vector=None, *, lexical=None, topics=()):
         WITH hints AS (
             SELECT v->>0 AS code, v->>1 AS terms FROM jsonb_array_elements(
               convert_from(decode('{payload}','hex'),'UTF8')::jsonb) v
+        ), selected_editions AS (
+            SELECT code FROM public_laws
+            WHERE code IN ({allowed}) AND active AND checked_at > now()-interval '31 days'
+            ORDER BY code DESC {limit}
         ), scored AS (
             SELECT p.code, p.part, p.body, d.url, d.title, d.checked_at, {score} AS score
             FROM public_passages p JOIN public_laws d USING(code)
             WHERE d.active AND p.model='{MODEL}' AND d.checked_at > now()-interval '31 days'
+            AND (NOT starts_with(d.code,'elster_euer') OR d.code IN (SELECT code FROM selected_editions))
             AND (valid_from IS NULL OR valid_from <= CURRENT_DATE)
             AND (valid_until IS NULL OR valid_until >= CURRENT_DATE) {condition}
         ), matches AS (
@@ -84,7 +109,7 @@ def rank(vector=None, *, lexical=None, topics=()):
     selected = {}
     for row in json.loads(result):
         code = row["code"]
-        if SOURCES.get(code) != (row["title"], row["url"]):
+        if approved.get(code) != (row["title"], row["url"]):
             continue
         if code not in selected and len(selected) >= 5:
             break
@@ -127,13 +152,13 @@ def merge_rankings(rankings: list) -> list:
     return merged
 
 
-def search_knowledge(ids: list[int]):
+def search_knowledge(ids: list[int], years: tuple[int, ...] = ()):
     vectors = topic_vectors(ids)
-    rankings = [rank(vectors[i], topics=[i]) for i in ids]
+    rankings = [rank(vectors[i], topics=[i], years=years) for i in ids]
     return [
         dict(
             code=rows[0]["code"],
-            kind="guidance" if rows[0]["code"] in GUIDES else "law",
+            kind="guidance" if rows[0]["code"] not in LAWS else "law",
             url=rows[0]["url"],
             title=rows[0]["title"],
             checked_at=rows[0]["checked_at"],

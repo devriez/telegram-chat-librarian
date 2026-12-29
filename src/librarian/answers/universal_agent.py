@@ -187,7 +187,7 @@ class UniversalAgent(TelegramReplies):
                     topic(ids)
                 except ValueError:
                     raise IncompleteAnswer("invalid topics") from None
-            hits, docs = routing.retrieve(local, ids or [])
+            hits, docs = routing.retrieve(local, ids or [], resolved)
             if query is not None:
                 searches.add(key)
                 context["steps"].append(dict(chat=query, hits=len(hits)))

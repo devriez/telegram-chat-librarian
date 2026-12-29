@@ -1,6 +1,6 @@
 [Unit]
 Description=Refresh approved public documents and topic vectors
-Wants=network-online.target docker.service
+Wants=network-online.target docker.service chat-discovery.service
 After=network-online.target docker.service
 OnFailure=chat-knowledge-alert.service
 

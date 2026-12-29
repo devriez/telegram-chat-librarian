@@ -193,6 +193,13 @@ the exact `VPS_*` mappings. Some names differ beyond the prefix.
   fixed private alert via the host backup notifier. No document text is sent in alerts.
   The sync worker uses pypdf for the approved EKS guide only. It splits by page
   before chunking and sends public passages to Voyage under the existing budget.
+  EÜR uses a fixed ELSTER URL template and one public document code per year.
+  Both answer paths extract years locally from the resolved masked question.
+  Retrieval restricts EÜR to those years or the latest fresh edition.
+  The same timer starts [discovery](scripts/deploy/discovery.py) independently
+  as the paired operator. It checks fixed listing URLs, stores seen URLs and
+  pending titles in `~/.local/state/chat-knowledge/catalogues.json` and sends
+  new links via the host notifier. It never fetches candidates or uses Voyage.
 - **Glossary** — `GLOSSARY_AUTO` enables the collector's scheduled thread.
   `GLOSSARY_MIN_USES`, `GLOSSARY_MIN_MESSAGES` and `GLOSSARY_MIN_AUTHORS` filter
   candidates. `GLOSSARY_BUDGET_USD` limits monthly spending within the total.

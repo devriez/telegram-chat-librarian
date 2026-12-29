@@ -104,7 +104,7 @@ Delivery failures do not advance the conversation.
 
 ### Optional German law and agency search
 
-The index covers 86 federal law sections and ten approved guides from
+The index covers 86 federal law sections and eleven initial guides from
 ELSTER, BMF, Bundesagentur für Arbeit, Deutsche Rentenversicherung and TK. SubQ
 receives the document type in each result. The public topic menu has 73 entries.
 Apply migrations 09 and 11, rebuild the bot image and make sure the database is running.
@@ -119,7 +119,11 @@ Collector startup only creates the table. It never calls Voyage to fill it. Revi
 unavailable sections and repeat the sync periodically. On the VPS the optional
 [weekly timer](scripts/deploy/README.md#weekly-public-document-refresh) runs on Sundays
 at 05:30 Europe/Berlin and reports failures privately. Local sync remains manual.
-The EÜR guide is specific to 2025. Review the URL when the next edition appears.
+EÜR editions start with 2025 and 2026. Each sync also probes the fixed ELSTER
+URL pattern through next year. Only validated guides are indexed. Explicit
+four-digit years select the corresponding editions. Without a year the latest
+active, recently checked edition is used. The VPS also monitors selected official
+catalogues and sends new links privately for review without indexing them.
 TK guidance describes that insurer's process. Only the approved Jobcenter EKS
 PDF is parsed with pypdf, with page numbers in passage text.
 Sections last checked more than 31 days ago are excluded.
