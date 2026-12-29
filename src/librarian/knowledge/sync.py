@@ -8,6 +8,7 @@ from bs4 import BeautifulSoup
 
 from src.librarian.embeddings.embeddings import request_vectors
 from src.librarian.knowledge import GUIDES, MODEL, SOURCES
+from src.librarian.knowledge.index_topics import sync_topics
 from src.librarian.storage.database import connect
 from src.librarian.usage.embedding_usage import RateLimited
 
@@ -76,6 +77,7 @@ def sync():
     pending = {}
     failures = []
     with connect() as db:
+        print("Topics encoded", sync_topics(db), flush=True)
         db.execute("UPDATE public_laws SET active=false WHERE NOT (code=ANY(%s))", (list(SOURCES),))
         for code, (title, url) in SOURCES.items():
             time.sleep(0.35)

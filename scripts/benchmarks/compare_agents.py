@@ -143,7 +143,9 @@ def install(stack, old, fixtures):
 
         stack.enter_context(patch.object(module, "retrieve", retrieve))
 
-    stack.enter_context(patch.object(knowledge, "request_vectors", side_effect=AssertionError))
+    stack.enter_context(
+        patch("src.librarian.embeddings.embeddings.request_vectors", side_effect=AssertionError)
+    )
     reserve, settle = usage.reserve, usage.settle
 
     def charge(scope, size, maximum):

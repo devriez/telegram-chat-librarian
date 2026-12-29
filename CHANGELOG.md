@@ -36,6 +36,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Changed
 
+- Precompute public topic vectors during sync. Telegram searches use PostgreSQL without a Voyage request and combine results for up to three topics.
+
 - Run bot and utility modules from the project root with `python -m src.librarian.…`
   or `python -m scripts.…`. See the [code map](README.md#code-map) for the new
   locations. Install dependencies from `requirements/`. Agent scoring now writes

@@ -67,8 +67,12 @@ same revision and reject mismatches.
 3. For chat search the glossary normalizes the query before PostgreSQL
    keyword lookup and MiniLM retrieval. Keywords still work during a local
    vector outage. With `KNOWLEDGE_ENABLED=1`, [topics.py](src/librarian/knowledge/topics.py)
-   restricts public retrieval to known topics. Python builds the German
-   phrase locally. Public retrieval excludes sources last checked over 31 days ago.
+   restricts public retrieval to known topics. The [topic indexer](src/librarian/knowledge/index_topics.py)
+   encodes fixed German phrases as queries during explicit sync. Search checks
+   the model and exact phrase for every selected ID, ranks one to three topics
+   independently and merges their results in round-robin order. Keep up to
+   five distinct documents and two distinct passages per document. A missing
+   vector fails the public leg without calling Voyage. Public retrieval excludes sources last checked over 31 days ago.
    A mixed request runs both searches concurrently.
 4. SubQ can use masked chat evidence and public excerpts. The bot checks
    references against the current search and compares explicit dates, times,
@@ -127,7 +131,7 @@ and standard history misses without retrieval.
 | Nym Small and v3 masking | Raw text for local masking | Local compute in a network-disabled service |
 | MiniLM | Clean chat passages and local queries, 384 dimensions | Local compute in a separate network-disabled service |
 | SubQ Savant | Masked questions, recent masked context and evidence for answers. The first group call routes or answers. Glossary proposals use separate calls. Glossary proposals receive candidate words. | [subq_usage.py](src/librarian/usage/subq_usage.py) reserves estimated USD before calls. Glossary updates also have a monthly cap. |
-| Voyage 4 Large | Public passages and fixed German topic phrases, 1024 dimensions. The live chat path sends neither messages nor user questions to Voyage. | [embeddings.py](src/librarian/embeddings/embeddings.py) and [embedding_usage.py](src/librarian/usage/embedding_usage.py) enforce request and token limits. |
+| Voyage 4 Large | Public passages and fixed German topic phrases, 1024 dimensions. Only explicit indexing uses Voyage for the public corpus. | [embeddings.py](src/librarian/embeddings/embeddings.py) and [embedding_usage.py](src/librarian/usage/embedding_usage.py) enforce request and token limits. |
 | Voyage 4 Lite | [seed_embeddings.py](src/librarian/embeddings/seed_embeddings.py) embeds selected synthetic fixtures for the older vector path. | Uses the Voyage allowance. Live history search uses MiniLM. |
 
 [budget_alerts.py](src/librarian/usage/budget_alerts.py) handles warnings. [usage_report.py](src/librarian/usage/usage_report.py)
@@ -140,7 +144,7 @@ enforcement. Preserve the ledgers across deployments to retain spending history.
 [01-schema.sql](db/01-schema.sql) initializes PostgreSQL 17 with pgvector.
 [02-fixtures.sql](db/fixtures/02-fixtures.sql) adds synthetic local data. Initialization
 scripts run only on a fresh volume. Review [migrations](db/migrations/) in
-numeric order for upgrades. The collector applies 04 and 06–09 at startup,
+numeric order for upgrades. The collector applies 04, 06–09 and 11 at startup,
 plus 05 when replies are enabled. Migration 06 rebuilds the full-text index
 and can lock the table. Legacy rows remain hidden until reprocessed.
 
@@ -150,6 +154,7 @@ and can lock the table. Legacy rows remain hidden until reprocessed.
 | `message_embeddings`, `chat_passages` | Both reference the message key. Migration 03 concerns the older per-message vectors. Migration 07 adds MiniLM passages keyed by message, model and part. |
 | `telegram_reply_updates` | Migration 05 tracks updates by bot and update ID to prevent duplicate handling. Migration 04 adds edit tracking to messages. |
 | `glossary_versions`, `glossary_scans`, `glossary_runs` | Migration 08 tracks versions, scanned messages and group runs. A partial unique index allows one active version per group. |
+| `public_topic_vectors` | Migration 11 stores 1024-dimensional query vectors keyed by topic ID with exact phrase and model. Updates are transactional. The archive worker does not use this table. |
 | `public_laws`, `public_passages` | Migration 09 links passages to a public document code. Passage terms have their own GIN index. Public vectors stay separate from chat vectors. |
 | `archive_jobs` | Migration 10 stores a resumable checkpoint per source in the archive database. |
 

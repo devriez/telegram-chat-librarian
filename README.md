@@ -64,7 +64,7 @@ For a BuildKit error involving a non-ASCII checkout path, see the
 | `TELEGRAM_COLLECTOR_TOKEN` | Telegram bot token for polling and delivery | Required |
 | `TELEGRAM_ALLOW_TEST_GROUP_IN_PRIVATE` | Allow direct questions about group history | `0` |
 | `KNOWLEDGE_ENABLED` | Route Telegram questions to chat, official sources or both | `0` |
-| `VOYAGE_API_KEY` | Voyage 4 Large law indexing and topic lookup | Required for public search |
+| `VOYAGE_API_KEY` | Voyage 4 Large document and topic indexing | Required for new vectors during sync |
 | `VOYAGE_RPM` | Shared Voyage requests per minute | `3` |
 | `VOYAGE_TOKEN_LIMIT` | Cumulative local token allowance | `10000000` |
 | `SUBQ_API_KEY` | SubQ answer generation | Required for replies |
@@ -107,11 +107,15 @@ Delivery failures do not advance the conversation.
 The index covers 86 federal law sections and seven approved guidance pages from
 ELSTER, BMF, Bundesagentur für Arbeit and Deutsche Rentenversicherung. SubQ
 receives the document type in each result. The public topic menu has 70 entries.
-Apply migration 09, rebuild the bot image and make sure the database is running.
+Apply migrations 09 and 11, rebuild the bot image and make sure the database is running.
 Set a Voyage key, token allowance and RPM limit. Import explicitly with
 `docker compose run --rm --no-deps -T bot python -m src.librarian.knowledge.sync`.
 Use the appropriate Compose file and environment for the target installation.
-The command makes paid API requests for new or changed passages. Review
+The command makes paid API requests for new or changed passages and topic
+phrases. For an existing document index, prepare only the 70 query vectors
+with `docker compose run --rm --no-deps -T bot python -m src.librarian.knowledge.index_topics`.
+Repeat after changes to the menu or encoder. Unchanged entries cost no tokens.
+Collector startup only creates the table. It never calls Voyage to fill it. Review
 unavailable sections and repeat the sync periodically. No timer is installed.
 Sections last checked more than 31 days ago are excluded.
 
@@ -119,8 +123,9 @@ After a successful import set `KNOWLEDGE_ENABLED=1` or `VPS_KNOWLEDGE_ENABLED=1`
 and recreate the bot. This adds the topic menu to group routing and enables
 public-only routing in private. Group routing works with public search off.
 SubQ sees the masked question, recent dialogue and any eligible masked
-parent excerpt in the group. Python reconstructs a German topic from a
-fixed menu. No question text or messages go to Voyage.
+parent excerpt in the group. Each selected topic uses its saved PostgreSQL vector.
+Missing or outdated vectors make the official search unavailable for that turn.
+No Voyage request is made when answering questions.
 The answer call can see both public excerpts and masked chat evidence when
 authorized. The optional MCP server continues to search local chat history.
 
@@ -176,7 +181,8 @@ flowchart TD
     MCP["MCP client"] --> Search["History search"]
     Agent --> Search
     Agent -->|Validated topic numbers| Public["Federal law and guidance"]
-    Public <-->|Fixed German phrases or public sections| Voyage["Voyage 4 Large"]
+    Sync[Official index sync] <-->|Fixed German phrases or public sections| Voyage["Voyage 4 Large"]
+    Sync -->|Document and topic vectors| DB
     Public <-->|Separate public tables| DB
     Public -->|Evidence| Agent
     Search <-->|Local socket| MiniLM

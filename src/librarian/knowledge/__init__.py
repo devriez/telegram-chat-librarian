@@ -3,11 +3,12 @@
 import csv
 import json
 import re
+from itertools import zip_longest
 from pathlib import Path
 
-from src.librarian.embeddings.embeddings import request_vectors
-from src.librarian.knowledge.topics import GUIDE_HINTS, topic
+from src.librarian.knowledge.topics import GUIDE_HINTS, TOPICS, topic
 from src.librarian.storage.database import psql
+from src.librarian.usage.embedding_usage import EmbeddingError
 
 ROOT = Path(__file__).parent
 MODEL = "voyage-4-large"
@@ -88,9 +89,44 @@ def rank(vector=None, *, lexical=None, topics=()):
     return list(selected.values())
 
 
+def topic_vectors(ids: list[int]) -> dict[int, list[float]]:
+    topic(ids)
+    numbers = ",".join(map(str, ids))
+    raw = psql(f"""
+        SELECT coalesce(json_agg(json_build_array(topic_id, phrase, embedding::text::json)), '[]')
+        FROM public_topic_vectors WHERE model='{MODEL}' AND topic_id IN ({numbers})
+    """)
+    vectors = {i: vector for i, phrase, vector in json.loads(raw) if TOPICS.get(i) == phrase}
+    if set(vectors) != set(ids):
+        raise EmbeddingError("Missing or stale public topic. Run knowledge sync.")
+    return vectors
+
+
+def merge_rankings(rankings: list) -> list:
+    """Give each topic a first choice before filling the five document slots."""
+    selected = {}
+    for group in zip_longest(*rankings):
+        for rows in group:
+            if not rows:
+                continue
+            code = rows[0]["code"]
+            if code in selected or len(selected) < 5:
+                selected.setdefault(code, []).append(rows)
+    merged = []
+    for matches in selected.values():
+        # Two topics may point to different sections of the same agency FAQ.
+        unique = {}
+        for group in zip_longest(*matches):
+            for row in group:
+                if row:
+                    unique.setdefault(row["body"], row)
+        merged.append(list(unique.values())[:2])
+    return merged
+
+
 def search_knowledge(ids: list[int]):
-    query = topic(ids)
-    (vector,) = request_vectors([query], "query", model=MODEL)
+    vectors = topic_vectors(ids)
+    rankings = [rank(vectors[i], topics=[i]) for i in ids]
     return [
         dict(
             code=rows[0]["code"],
@@ -100,5 +136,5 @@ def search_knowledge(ids: list[int]):
             checked_at=rows[0]["checked_at"],
             body="\n".join(r["body"] for r in rows),
         )
-        for rows in rank(vector, topics=ids)
+        for rows in merge_rankings(rankings)
     ]

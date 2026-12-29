@@ -6,7 +6,6 @@ from src.librarian import knowledge
 from src.librarian.answers import telegram_reply as bot
 from src.librarian.dialogue.dialogue import Exchange, Turn
 from src.librarian.knowledge.routing import route
-from src.librarian.knowledge.topics import topic
 from src.librarian.privacy.redaction import CleanText
 from src.librarian.usage.embedding_usage import EmbeddingError
 
@@ -62,13 +61,15 @@ class PublicTests(TestCase):
                 self.agent, "ask_subq", side_effect=[(dict(PLAN, chat=True), 0), (result([1]), 0)]
             ) as llm,
             patch.object(bot, "search") as search,
-            patch("src.librarian.knowledge.request_vectors", return_value=[[0.0]]) as api,
+            patch("src.librarian.embeddings.embeddings.request_vectors") as api,
+            patch("src.librarian.knowledge.topic_vectors", return_value={27: [0.0]}) as cached,
             patch("src.librarian.knowledge.rank", return_value=[[LAW]]),
         ):
             answer = self.agent.answer("private", "А какой срок?", turn=turn)
             search.assert_not_called()
             self.assertIn("Персональный контекст", llm.call_args_list[0].args[1]["question"])
-            api.assert_called_once_with([topic([27])], "query", model="voyage-4-large")
+            api.assert_not_called()
+            cached.assert_called_once_with([27])
             self.assertIn(LAW["url"], answer)
             self.assertNotIn("t.me", answer)
             self.assertIsNotNone(turn.pending)
@@ -169,7 +170,7 @@ class PublicTests(TestCase):
                 side_effect=[({"chat": True, "topics": []}, 0), (result([1]), 0)],
             ),
             patch.object(bot, "search", return_value=[ROW]),
-            patch("src.librarian.knowledge.request_vectors") as api,
+            patch("src.librarian.embeddings.embeddings.request_vectors") as api,
         ):
             self.agent.answer("group", "Что писали?")
             api.assert_not_called()

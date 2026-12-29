@@ -55,12 +55,14 @@ class GuideTests(TestCase):
                     (dict(found=True, summary="Clearingstelle", ids=[1], items=[]), 1),
                 ],
             ) as ask,
-            patch("src.librarian.knowledge.request_vectors", return_value=[[0.0]]) as api,
+            patch("src.librarian.embeddings.embeddings.request_vectors") as api,
+            patch("src.librarian.knowledge.topic_vectors", return_value={68: [0.0]}) as cached,
             patch("src.librarian.knowledge.rank", return_value=[[row]]),
             patch("src.librarian.answers.telegram_reply.search") as chat,
         ):
             answer = agent.answer("private", "Какая форма у DRV?")
-            api.assert_called_once_with([topic([68])], "query", model=knowledge.MODEL)
+            api.assert_not_called()
+            cached.assert_called_once_with([68])
             self.assertEqual(ask.call_args.args[1]["messages"][0]["kind"], "guidance")
             chat.assert_not_called()
             self.assertIn(url, answer)

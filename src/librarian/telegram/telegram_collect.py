@@ -149,6 +149,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
     psql((ROOT / "db/migrations/07-minilm.sql").read_text())
     psql((ROOT / "db/migrations/08-glossary.sql").read_text())
     psql((ROOT / "db/migrations/09-knowledge.sql").read_text())
+    psql((ROOT / "db/migrations/11-topic-vectors.sql").read_text())
     secret = author_secret()
     with withdrawals.ledger(DATA_DIR, chat_id, secret, initialize=True) as cutoffs:
         if cutoffs:
