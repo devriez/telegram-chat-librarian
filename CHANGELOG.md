@@ -54,6 +54,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Fixed
 
+- Require retrieved evidence when a group member explicitly asks for a link to a law, including in translation questions.
+
 - Require a completed search for C's standard history miss. Retry masked replies once within the existing budget without sending the rejected text back.
 
 - Use `TELEGRAM_TEST_CHAT_ID` in the example environment file so new installations match the collector and Compose configuration.

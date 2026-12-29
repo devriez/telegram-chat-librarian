@@ -54,6 +54,17 @@ class AgentTests(TestCase):
         self.search.assert_not_called()
         self.public.assert_not_called()
 
+    def test_explicit_law_link_requires_retrieval_even_for_title_translation(self):
+        result = self.run_case(
+            reply("Test. Официальный текст закона: https://example.invalid/fake"),
+            LAW,
+            reply("Test.", 1),
+            question="Как называется § 19 UStG по-немецки? Дай ссылку на сам закон.",
+        )
+        self.assertIn(DOC["url"], result)
+        self.assertNotIn("fake", result)
+        self.search.assert_not_called()
+
     def test_mixed(self):
         result = self.run_case(SEARCH, LAW, reply("Вход стоит 10 евро.", 1, 3))
         self.assertIn("t.me/c/123/814", result)
