@@ -12,7 +12,7 @@ services:
       - ./db/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./db/migrations/09-knowledge.sql:/docker-entrypoint-initdb.d/09-knowledge.sql:ro
       - ./db/migrations/08-glossary.sql:/docker-entrypoint-initdb.d/08-glossary.sql:ro
-      - ./db/02-fixtures.sql:/docker-entrypoint-initdb.d/02-fixtures.sql:ro
+      - ./db/fixtures/02-fixtures.sql:/docker-entrypoint-initdb.d/02-fixtures.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chat_bot", "-d", "chat_bot"]
       interval: 2s
@@ -22,7 +22,7 @@ services:
   redactor:
     build:
       context: .
-      dockerfile: Dockerfile.redactor
+      dockerfile: docker/Dockerfile.redactor
     network_mode: none
     cpus: "1.0"
     mem_limit: 1536m
@@ -42,8 +42,8 @@ services:
   minilm:
     build:
       context: .
-      dockerfile: Dockerfile.redactor
-    command: ["python", "-u", "minilm.py"]
+      dockerfile: docker/Dockerfile.redactor
+    command: ["python", "-u", "-m", "src.librarian.embeddings.minilm"]
     network_mode: none
     cpus: "1.0"
     mem_limit: 1536m
@@ -61,7 +61,9 @@ services:
       retries: 6
 
   bot:
-    build: .
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
     init: true
     restart: "on-failure:3"
     depends_on:

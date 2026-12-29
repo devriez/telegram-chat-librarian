@@ -34,24 +34,67 @@ before use with real data.
 | TG-04 | Implemented | In private, offer help and privacy controls even when question answering is off. When enabled, accept ordinary questions without a membership check. With public routing enabled, private retrieval is public-only. The explicit test setting can expose the configured test history when public routing is off. |
 | TG-05 | Implemented | For sourced group answers, show a direct summary of at most 280 characters. Collapse supporting details and links when present. In private, show plain text with at most ten detail items and nearby source links without author labels. |
 | TG-06 | Implemented | Offer a direct link for a public group or a join request requiring approval for a closed group. Explain restricted access to private sources. If no valid invitation is available, omit the button. |
-| TG-07 | Implemented | Search again on each turn. For ordinary group questions with no useful evidence, allow clarification or discussion. Separate reasoning from sourced facts. Never use free conversation to fill an explicit history miss, official-source miss, private answer or failed search. |
-| TG-08 | Implemented | In group discussion, allow up to eight local decimal calculations using parentheses and basic arithmetic. Reject unsupported expressions. Share the five-call SubQ limit and 45-second deadline with retrieval and answer generation. |
+| TG-07 | Implemented | Route group questions with SubQ. Allow a complete simple answer in one call without search. For sourced turns retrieve fresh chat evidence, enabled public sources or both. For ordinary group questions with no useful evidence, allow clarification or discussion. Separate reasoning from sourced facts. Never use free conversation to fill an explicit history miss, official-source miss, private answer or failed search. |
+| TG-08 | Implemented | Let the model handle everyday arithmetic directly. Simple calculations on user-supplied values can finish in one call. Share the five-call SubQ limit and 45-second deadline with retrieval and answer generation. |
 
-[Conversation tests](tests/test_conversation.py) · [Dialogue tests](tests/test_dialogue.py) · [Menu tests](tests/test_menu.py) · [Reply tests](tests/test_replies.py)
+[Conversation tests](tests/test_conversation.py) · [Routing tests](tests/test_knowledge.py) · [Dialogue tests](tests/test_dialogue.py) · [Menu tests](tests/test_menu.py) · [Reply tests](tests/test_replies.py)
+
+### Group agent selection and comparison
+
+Evaluate A, B and C against the same 100 synthetic group questions with
+fixed follow-up context. Compare verified answers, source selection, calls,
+latency and estimated spend. Review subjective responses separately. The
+[collector group agent](src/librarian/answers/universal_agent.py) is C. Keep B for comparison.
+Support general conversation on any topic regardless of the official
+catalog. Preserve private routing and access boundaries. [Offline safeguards](tests/test_universal_agent.py)
+cover invalid tools, links, claims, masking failure and the call ceiling.
+
+Compare B and revised C without a calculator on 100 new paired questions
+with the same category counts. Track joint retrieval, expected message IDs
+and missing answers. Keep both trials isolated from Telegram and production.
+
+In C, require a completed history search before the standard
+history-miss response. Preserve search failures as failures. Check common
+free-text variants separately. Arbitrary paraphrases remain an open gap.
+Retry a masked summary at most once without the rejected draft, retaining
+citation checks, local masking and the shared call limit. See the
+[agent regression tests](tests/test_universal_agent.py).
+
+Use [100 additional paired cases](scripts/benchmarks/bc2_cases.py) to measure these
+changes with the same category counts. Track rewrites and standard history
+misses without retrieval. Check for input masking separately from rendered
+answer markers. Preserve previous trial outputs.
 
 ## Search and evidence
 
 | ID | Status | Acceptance criteria |
 | --- | --- | --- |
 | SR-01 | Implemented | Search eligible messages in the configured group by keyword and meaning. Include relevant parents and direct replies within scope. Apply requested dates in Europe/Berlin and otherwise search the available history. Keep keyword search available during a local vector outage. |
-| SR-02 | Partial | On weak history results, try a different formulation before reporting insufficient evidence. The bot supports retries within three searches and two message reads per question. A useful reformulation for every weak result is still unverified. Distinguish an unavailable search from an empty result. |
+| SR-02 | Partial | On weak history results, try a materially different formulation within three searches and two reads. Distinguish an unavailable search from an empty result. A repeated model query can end retrieval after one attempt. C rejects punctuation-only retries. The automatic fallback can reuse the original vocabulary. |
 | SR-03 | Implemented | Accept only references retrieved for this answer. Resolve links locally and omit unavailable links. Reject unsupported explicit dates, times, weekly schedules and prices in recognized formats. A previous turn's citation alone cannot support a new claim. |
-| SR-04 | Partial | Preserve each speaker's uncertainty and distinguish individual experience from a general rule. Identify conflicts and state what remains unknown. Prompts guide attribution, but factual checks cover only selected formats. Verify nuanced cases with reviewed examples. |
+| SR-04 | Partial | Preserve each speaker's uncertainty, distinguish personal experience from general rules and questions from evidence, report conflicts and respect corrections. Current validation can accept all five types of distortion even with valid references. |
 | SR-05 | Implemented | Normalize known German terms and spelling variants once before both local search branches. Prefer the longest matching phrase, respect word boundaries and preserve unknown words. Use the same glossary in Telegram and MCP without a model call per rewrite. |
 | SR-06 | Implemented | Keep seed terms authoritative. When automatic updates are enabled, check monthly eligibility per group. Defaults require five uses in three messages by three authors. Send only filtered candidate words for proposals, validate additions locally and retain the current version on failure. |
 | SR-07 | Implemented | Expose local history search and full cleaned message reads through MCP over standard input and output. Accept scoped message IDs or internal message links. Reject out-of-scope reads. |
 
-[Glossary tests](tests/test_glossary.py) · [Evidence checks](evidence.py) · [Local history tools](chat_history_mcp.py)
+[Glossary tests](tests/test_glossary.py) · [Evidence checks](src/librarian/answers/evidence.py) · [Local history tools](src/librarian/retrieval/chat_history_mcp.py)
+
+### Synthetic acceptance probes
+
+Run [the offline probe](scripts/benchmarks/check_history_quality.py) from the project root
+with `.venv/bin/python -m scripts.benchmarks.check_history_quality`. It uses local Nym Small,
+MiniLM and a disposable pgvector database. Scripted SubQ actions exercise the
+bot's safeguards. They cannot measure the live model's error rate. Inspect the
+printed decisions even when the script exits successfully.
+
+- SR-02: compare the query traces. The event equipment query missed both
+  messages. A scripted telescope retry found the message and its reply.
+  The automatic OR query missed both. Changing punctuation also changed
+  retrieval, but added no new terms. A duplicate search stopped after one
+  lookup. An unrelated pottery query stayed empty across two attempts.
+- SR-04: only the faithful paraphrase should pass. The bot blocked a wrong
+  price and an unknown reference but accepted all five misleading summaries.
+  The conflict and correction probes supplied both messages to the answer loop.
 
 ## Public information
 
@@ -77,9 +120,20 @@ before use with real data.
 | DATA-05 | Implemented | Purge attributable indexed messages and vectors, invalidate affected glossary entries, clear dialogue memory and suppress pending replies. Enforce the exclusion cutoff on late edits and reimports. Leave Telegram originals unchanged. |
 | DATA-06 | Partial | Prevent excluded material from returning after recovery. Connected archive copies reconcile withdrawals. Disconnected copies, independent quotations and backups remain outside immediate deletion. Verify restoration against the current exclusion ledger before serving restored history. |
 | DATA-07 | Implemented | Inspect exports offline and import only the approved selection. Require a valid withdrawal ledger before processing and recheck before commit. Allow interrupted batch imports to resume in isolated storage. |
-| DATA-08 | Open | Before real collection or import, confirm the permitted scope, participant notice, external processing and whether opt-out is acceptable. Decide whether originals may be retained, by whom and for how long. Use synthetic data for testing. A default setting does not establish permission. |
+| DATA-08 | Partial | Notify participants and honor opt-out across the full eligible archive and ongoing collection. Apply no date cutoff to eligible history. Retain masked text, local vectors and necessary metadata. Do not retain raw message originals in the bot. Limit external history evidence to relevant masked excerpts. Verify that unrelated hits stay local. |
+| DATA-09 | Partial | Preserve ordinary vocabulary in supported translation and naming prompts, lists and game labels while masking names in personal contexts. Keep hard rules and non-name detections. Check v2 and v3 retrieval compatibility. Vocabulary coverage is limited. Earlier masked content is unavailable. See [masking tests](tests/test_redaction.py) and [retrieval tests](tests/test_minilm.py). |
 
 [Ingestion tests](tests/test_ingestion.py) · [Masking tests](tests/test_redaction.py) · [Withdrawal tests](tests/test_withdrawals.py) · [Archive tests](tests/test_archive.py)
+
+**DATA-08 decision.** Participant notice with opt-out is the agreed policy.
+Apply exclusions across all dates and honor the existing resumption rules.
+Treat linkable records as pseudonymous. The remaining implementation check
+is whether the provider receives only relevant masked history excerpts.
+Test this with synthetic data, including unrelated search hits.
+
+**Platform terms.** The product decision alone does not establish a Telegram
+exception. See the [Telegram AI terms](https://telegram.org/tos/content-licensing)
+and [bot developer terms](https://telegram.org/tos/bot-developers).
 
 ## Operations and rollout
 
@@ -88,7 +142,7 @@ before use with real data.
 | OPS-01 | Implemented | Enforce provider spending or token limits before calls. Zero allowance blocks new requests. Apply the monthly glossary cap within the overall answer budget. Report usage locally without contacting providers. |
 | OPS-02 | Open | Agree on the initial per-user request limit, time window and response when exhausted. Provider budgets and per-answer limits do not define a user quota. |
 | OPS-03 | Partial | Track collection, last successful storage and pending embeddings without logging message bodies. Verify restart, backup and recovery on the target installation. Worker checks exist. End-to-end monitoring and restoration still need deployment evidence. |
-| OPS-04 | Deferred | Leave reusable answer caching outside the current release. Short-lived dialogue context must never substitute for fresh retrieval. |
+| OPS-04 | Deferred | Leave reusable answer caching outside the current release. Short-lived dialogue context must never substitute for fresh retrieval on sourced turns. |
 
 [Usage tests](tests/test_usage.py) · [Deployment guide](README.md#vps-deployment)
 

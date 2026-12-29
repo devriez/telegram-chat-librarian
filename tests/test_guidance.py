@@ -3,12 +3,12 @@
 from unittest import TestCase
 from unittest.mock import patch
 
-import knowledge
-from evidence import facts
-from knowledge.sync import SIGNATURES, extract
-from knowledge.topics import GUIDE_HINTS, topic
-from redaction import CleanText
-from telegram_reply import TelegramReplies
+from src.librarian import knowledge
+from src.librarian.answers.evidence import facts
+from src.librarian.answers.telegram_reply import TelegramReplies
+from src.librarian.knowledge.sync import SIGNATURES, extract
+from src.librarian.knowledge.topics import GUIDE_HINTS, topic
+from src.librarian.privacy.redaction import CleanText
 
 
 class GuideTests(TestCase):
@@ -43,7 +43,9 @@ class GuideTests(TestCase):
         agent.chat_id, agent.username, agent.public_username = -1005, "bot", ""
         agent.knowledge_enabled = True
         with (
-            patch("telegram_reply.clean", side_effect=lambda x: CleanText(x, x)),
+            patch(
+                "src.librarian.answers.telegram_reply.clean", side_effect=lambda x: CleanText(x, x)
+            ),
             patch.object(
                 agent,
                 "ask_subq",
@@ -53,9 +55,9 @@ class GuideTests(TestCase):
                     (dict(found=True, summary="Clearingstelle", ids=[1], items=[]), 1),
                 ],
             ) as ask,
-            patch("knowledge.request_vectors", return_value=[[0.0]]) as api,
-            patch("knowledge.rank", return_value=[[row]]),
-            patch("telegram_reply.search") as chat,
+            patch("src.librarian.knowledge.request_vectors", return_value=[[0.0]]) as api,
+            patch("src.librarian.knowledge.rank", return_value=[[row]]),
+            patch("src.librarian.answers.telegram_reply.search") as chat,
         ):
             answer = agent.answer("private", "Какая форма у DRV?")
             api.assert_called_once_with([topic([68])], "query", model=knowledge.MODEL)

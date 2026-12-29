@@ -8,13 +8,26 @@ Use Python 3.13 or newer with time zone data. Run these commands from the reposi
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pip install -r requirements/requirements-dev.txt
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 RUN_SUBQ_TEST=0 .venv/bin/python -m unittest discover -s tests -v
 ```
 
 The default tests need no credentials or running services. Use `.venv/bin/ruff format .` to apply formatting. Keep comments, docstrings and documentation in English. Russian prompts, replies and search fixtures are intentional.
+
+If Docker BuildKit rejects a non-ASCII checkout path with an
+`x-docker-expose-session-sharedkey` error, build each service separately
+from the repository root. The following commands only build images.
+
+```sh
+for service in bot redactor minilm; do
+  COMPOSE_BAKE=false docker compose build "$service" || break
+done
+```
+
+For archive builds, use `COMPOSE_BAKE=false docker compose -f compose.archive.yaml --profile import build worker`
+with the archive settings. Use `--no-build` on subsequent Compose startup after a successful build.
 
 ## Database changes
 
@@ -32,7 +45,7 @@ The following commands create a disposable Compose project. Use a fresh project 
   for migration in db/migrations/*.sql; do
     docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < "$migration"
   done
-  docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < db/check.sql
+  docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < db/checks/check.sql
 )
 ```
 

@@ -1,0 +1,20 @@
+[Unit]
+Description=Deploy the latest successful chat bot main build
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+StateDirectory=chat-deploy
+StateDirectoryMode=0700
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+Environment=HOME=/var/lib/chat-deploy
+Environment=GIT_TERMINAL_PROMPT=0
+TimeoutStartSec=45min
+ExecStart=/usr/bin/flock -w 60 /run/vps-backup.lock /usr/bin/python3 -I /usr/local/lib/chat-deploy/deploy.py
+ReadWritePaths=/run

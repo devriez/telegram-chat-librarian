@@ -3,8 +3,8 @@
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from telegram_menu import Menu
-from withdrawals import author_digest
+from src.librarian.privacy.withdrawals import author_digest
+from src.librarian.telegram.telegram_menu import Menu
 
 SECRET = b"s" * 32
 GROUP = -100123
@@ -70,7 +70,7 @@ class MenuTests(TestCase):
         self.assertIn("просто написать вопрос", self.last()["text"])
 
     def test_group_mentions_only(self):
-        from telegram_reply import question_from
+        from src.librarian.answers.telegram_reply import question_from
 
         for text in (
             "/start",

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the chat bot release after GitHub CI
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

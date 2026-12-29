@@ -20,3 +20,10 @@ __pycache__/
 invite-*.txt
 result.json
 ChatExport_*/
+
+# Local experiments and generated reports
+/artifacts/
+
+# Private working notes and local setup tools
+/docs/local/
+/scripts/local/

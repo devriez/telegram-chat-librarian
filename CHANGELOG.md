@@ -6,7 +6,13 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
-- Continue group conversations by replying to the bot. Keep six exchanges per branch for 30 minutes, link matching chat evidence and support conversational replies with optional local arithmetic.
+- Add concurrent chat and topic retrieval, bounded retries and partial evidence handling to C. Compare B and C on 100 fresh paired cases without a calculator.
+
+- Add a local single-policy agent experiment and a synthetic three-way comparison for offline evaluation.
+
+- Route group questions to conversation, chat history, enabled official sources or both. Simple replies can finish in one SubQ call.
+
+- Continue group conversations by replying to the bot. Keep six exchanges per branch for 30 minutes, link matching chat evidence and support conversational replies. The model handles everyday arithmetic directly.
 
 - Add Telegram privacy controls and a private menu for participants.
 
@@ -30,6 +36,14 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Changed
 
+- Run bot and utility modules from the project root with `python -m src.librarian.…`
+  or `python -m scripts.…`. See the [code map](README.md#code-map) for the new
+  locations. Install dependencies from `requirements/`. Agent scoring now writes
+  local reports to `artifacts/reports/`. Rebuild images with the matching Compose files.
+
+- Select C for group replies and explicitly allow conversation beyond the official catalog. Preserve the private answer policy.
+- Recheck ambiguous common nouns locally in narrow contexts. Keep existing v2 history searchable.
+
 - Redact Telegram messages and questions locally. Use temporary references for SubQ and resolve Telegram links in the bot.
 - Combine local MiniLM passage vectors with keyword search in Telegram and MCP. Quarantine pre-migration history and failed edits.
 
@@ -37,5 +51,7 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 - Load container, development and optional MCP dependencies from separate requirements files.
 
 ### Fixed
+
+- Require a completed search for C's standard history miss. Retry masked replies once within the existing budget without sending the rejected text back.
 
 - Use `TELEGRAM_TEST_CHAT_ID` in the example environment file so new installations match the collector and Compose configuration.

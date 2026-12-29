@@ -22,17 +22,19 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install development tools
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install -r requirements/requirements-dev.txt
       - name: Check Python code and formatting
         run: |
           ruff check .
           ruff format --check .
       - name: Compile Python modules
-        run: python -m compileall -q *.py scripts tests
+        run: python -m compileall -q src scripts tests
       - name: Run offline tests
         env:
           RUN_SUBQ_TEST: "0"
-        run: python -m unittest discover -s tests -v
+        run: |
+          python -m unittest discover -s tests -v
+          python -m unittest discover -s scripts/deploy
 
   containers:
     name: Bot image and PostgreSQL
@@ -41,6 +43,8 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: librarian-ci
       CHAT_BOT_DB_PASSWORD: disposable-test-only
+      ARCHIVE_DB_PASSWORD: disposable-test-only
+      ARCHIVE_CHAT_ID: "-100123"
       VPS_DB_PASSWORD: config-check-only
     steps:
       - uses: actions/checkout@v7
@@ -49,11 +53,17 @@ jobs:
       - name: Validate Compose files
         run: |
           docker compose config --quiet
+          docker compose -f compose.archive.yaml --profile import config --quiet
           docker compose -f compose.vps.yaml --profile live config --quiet
       - name: Build bot and check imports without polling Telegram
         run: |
           docker compose build bot
-          docker compose run --rm --no-deps -T bot python -c "import psycopg, telegram_collect, telegram_embed_worker, telegram_reply"
+          docker compose run --rm --no-deps -T bot python - <<'PY'
+          import psycopg
+          from src.librarian.telegram import telegram_collect
+          from src.librarian.embeddings import telegram_embed_worker
+          from src.librarian.answers import telegram_reply, universal_agent
+          PY
       - name: Start PostgreSQL with synthetic messages
         run: docker compose up -d --wait --wait-timeout 120 db
       - name: Apply migrations and check search isolation
@@ -61,7 +71,7 @@ jobs:
           for migration in db/migrations/*.sql; do
             docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < "$migration"
           done
-          docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < db/check.sql
+          docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U chat_bot -d chat_bot < db/checks/check.sql
       - name: Remove disposable containers and volumes
         if: always()
         run: docker compose down -v

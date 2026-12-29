@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-import embedding_usage as u
-import embeddings
-import subq_usage
+from src.librarian.embeddings import embeddings
+from src.librarian.usage import embedding_usage as u
+from src.librarian.usage import subq_usage
 
 
 class Usage(unittest.TestCase):

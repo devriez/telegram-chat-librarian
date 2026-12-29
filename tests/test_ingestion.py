@@ -3,10 +3,10 @@ import re
 from unittest import TestCase
 from unittest.mock import patch
 
-import semantic_search
-import telegram_collect as collector
-import telegram_reply as replies
-from redaction import RedactionError, redact
+from src.librarian.answers import telegram_reply as replies
+from src.librarian.privacy.redaction import RedactionError, redact
+from src.librarian.retrieval import semantic_search
+from src.librarian.telegram import telegram_collect as collector
 
 CHAT = -100111222333
 SECRET = b"x" * 32
@@ -79,8 +79,11 @@ class IngestionTests(TestCase):
 
     def test_no_cloud_embeddings(self):
         with (
-            patch("embeddings.embed") as embed,
-            patch("minilm.encode", side_effect=semantic_search.minilm.ModelError),
+            patch("src.librarian.embeddings.embeddings.embed") as embed,
+            patch(
+                "src.librarian.embeddings.minilm.encode",
+                side_effect=semantic_search.minilm.ModelError,
+            ),
             patch.object(semantic_search, "psql", return_value="[]"),
         ):
             self.assertEqual(semantic_search.search(CHAT, "EKS"), [])
@@ -112,6 +115,7 @@ class IngestionTests(TestCase):
                 agent,
                 "ask_subq",
                 side_effect=[
+                    (dict(chat=True, topics=[]), 0),
                     (dict(action="get_message", message="2"), 0),
                     (dict(found=True, summary="Заявка принята.", ids=[2], items=[]), 0),
                 ],
@@ -122,6 +126,6 @@ class IngestionTests(TestCase):
         self.assertEqual(read.call_args.args[1], "1456")
         for call in ask.call_args_list:
             context = call.args[1]
-            self.assertNotRegex(str(context["messages"]), "Private name|8543|1456")
+            self.assertNotRegex(str(context.get("messages", [])), "Private name|8543|1456")
             self.assertNotIn("Анна", str(context))
         self.assertIn("/1456", result)

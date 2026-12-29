@@ -5,7 +5,7 @@ from ssl import SSLCertVerificationError
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-import telegram_reply as bot
+from src.librarian.answers import telegram_reply as bot
 
 
 class TelegramTransport(TestCase):

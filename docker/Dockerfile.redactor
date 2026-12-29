@@ -1,0 +1,9 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements/requirements-redaction.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-redaction.txt
+COPY src/__init__.py src/
+COPY src/librarian/__init__.py src/librarian/model_socket.py src/librarian/settings.py src/librarian/
+COPY src/librarian/privacy/__init__.py src/librarian/privacy/local_redactor.py src/librarian/privacy/nym_small.py src/librarian/privacy/redaction.py src/librarian/privacy/redaction_rules.py src/librarian/privacy/
+COPY src/librarian/embeddings/__init__.py src/librarian/embeddings/minilm.py src/librarian/embeddings/
+CMD ["python", "-u", "-m", "src.librarian.privacy.local_redactor"]

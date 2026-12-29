@@ -18,6 +18,30 @@ instructions throughout the repository.
 - Write code, comments, docstrings, documentation and commit messages in
   English. Preserve localized prompts, replies, search examples and fixtures.
 
+## Repository layout
+
+- Keep application code under `src/librarian/`. Choose the existing package
+  that owns the behavior in [the repository map](ARCHITECTURE.md#repository-map).
+  Create a package only for a distinct responsibility. Keep package initializers
+  free of service startup and external calls.
+- Use absolute imports and run modules from the project root with `python -m`.
+  Resolve shared paths through `src.librarian.settings`. Keep package-specific
+  resources beside their loaders.
+- Reserve the root for project documentation, configuration and Compose files.
+  Keep image definitions in `docker/`, dependency files in `requirements/`,
+  regression tests in `tests/` and SQL in `db/` (schema, `migrations/`,
+  `fixtures/` and `checks/`).
+- Group utilities by purpose in `scripts/` (archive, benchmarks, backup, deploy
+  and monitor). Keep durable research in `docs/research/` and longer design
+  or operations notes in `docs/architecture/` or `docs/operations/` as needed.
+- Write local benchmark runs, generated reports and exports under
+  `artifacts/benchmarks/`, `artifacts/reports/` and `artifacts/exports/`.
+  Exclude them from Git and Docker. Keep persistent runtime state in the
+  configured data directories. Never move or publish it as a build artifact.
+- When moving files, check imports, mock targets, resource paths, module
+  commands, Docker allowlists, Compose, CI, deployment inputs and documentation.
+  Preserve historical paths used to load a pinned Git revision.
+
 ## Protect participants and source boundaries
 
 - Preserve configured group and private-chat access checks. Scope message

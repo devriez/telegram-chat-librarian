@@ -4,8 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from nym_small import NymSmall
-from redaction import CleanText, RedactionError, redact
+from src.librarian.privacy.nym_small import NymSmall, noun_candidate
+from src.librarian.privacy.redaction import CleanText, RedactionError, redact
 
 
 class RedactionTests(unittest.TestCase):
@@ -42,6 +42,17 @@ class RedactionTests(unittest.TestCase):
     def test_no_searchable_content(self):
         self.assertEqual(redact("Анна", lambda _: []).searchable, "")
         self.assertEqual(redact("  ", lambda _: []).masked, "")
+
+    def test_only_complete_noun_contexts_are_eligible(self):
+        for text in (
+            "Роза",
+            "Роза, Лилия, Ива",
+            "Меня зовут Роза.",
+            "Переведи слово Müller",
+            "Пароль — «Роза».",
+            "Что значит немецкое слово Apfel по-русски? Телефон: 12345",
+        ):
+            self.assertIsNone(noun_candidate(text))
 
     def test_invalid_predictions(self):
         for span in [(-1, 1), (0, 0), (1, 5), (3, 2)]:
@@ -99,3 +110,40 @@ class ModelTests(unittest.TestCase):
                 self.assertRaises(RedactionError),
             ):
                 redact("EKS", self.model.detect)
+
+    def test_contextual_nouns(self):
+        for text in (
+            "Что значит немецкое слово Apfel по-русски?",
+            "Груша, яблоко, виноград.",
+            "Для ночного ориентирования условное слово — «Роза».",
+            "Переведи слово Baum.",
+            "Лилия, ромашка, тюльпан.",
+            "Придумай название для кофейни со словом Луна.",
+            "Придумай смешную кличку для робота со словом Болт.",
+            "Назовём робота Шестерёнка.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(redact(text, self.model.detect), CleanText(text, text))
+
+    def test_names_and_mixed_context_stay_protected(self):
+        for text, value in (
+            ("Меня зовут Роза.", "Роза"),
+            ("Как зовут тренера? Роза.", "Роза"),
+            ("Mein Name ist Apfel.", "Apfel"),
+            ("Груша, яблоко, виноград. Меня зовут Лилия.", "Лилия"),
+            ("Переведи слово Apfel. test@example.org", "test@example.org"),
+        ):
+            with self.subTest(text=text):
+                result = redact(text, self.model.detect)
+                self.assertNotIn(value, result.masked)
+                self.assertNotIn(value, result.searchable)
+
+    def test_non_name_and_second_pass_failure(self):
+        text = "Груша, яблоко, виноград."
+        name = next(iter(self.model.names))
+        for hits in [[(0, 5, -1)], [(0, 5, name), (7, 13, name)]]:
+            with patch.object(self.model, "_predictions", return_value=hits):
+                self.assertNotIn("Груша", redact(text, self.model.detect).masked)
+        with patch.object(self.model, "_predictions", side_effect=[[(0, 5, name)], RuntimeError()]):
+            with self.assertRaises(RedactionError):
+                redact(text, self.model.detect)

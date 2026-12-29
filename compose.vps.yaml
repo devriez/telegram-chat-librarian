@@ -27,7 +27,7 @@ services:
     profiles: ["live"]
     build:
       context: .
-      dockerfile: Dockerfile.redactor
+      dockerfile: docker/Dockerfile.redactor
     network_mode: none
     cpus: "1.0"
     mem_limit: 1536m
@@ -48,8 +48,8 @@ services:
     profiles: ["live"]
     build:
       context: .
-      dockerfile: Dockerfile.redactor
-    command: ["python", "-u", "minilm.py"]
+      dockerfile: docker/Dockerfile.redactor
+    command: ["python", "-u", "-m", "src.librarian.embeddings.minilm"]
     network_mode: none
     cpus: "1.0"
     mem_limit: 1536m
@@ -67,7 +67,9 @@ services:
       retries: 6
 
   bot:
-    build: .
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
     cpus: "1.0"
     mem_limit: 512m
     init: true

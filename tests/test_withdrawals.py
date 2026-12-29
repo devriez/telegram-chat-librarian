@@ -6,11 +6,11 @@ from threading import Event
 from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
-import telegram_collect as collector
-import withdrawals as privacy
-from redaction import CleanText
-from scripts import archive_worker as worker
-from scripts import import_archive as archive
+from scripts.archive import archive_worker as worker
+from scripts.archive import import_archive as archive
+from src.librarian.privacy import withdrawals as privacy
+from src.librarian.privacy.redaction import CleanText
+from src.librarian.telegram import telegram_collect as collector
 
 CHAT = -1000000000888
 SECRET = b"w" * 32
@@ -250,7 +250,7 @@ class WithdrawalTests(TestCase):
         import io
         from contextlib import nullcontext
 
-        import telegram_reply
+        from src.librarian.answers import telegram_reply
 
         events = []
 
@@ -300,7 +300,7 @@ class WithdrawalTests(TestCase):
                 privacy.time, "time", side_effect=lambda: 90 if not bot.invalidate.called else 110
             ),
             patch.object(collector, "clean", return_value=CleanText("fresh", "fresh")) as clean,
-            patch.object(telegram_reply, "TelegramReplies", return_value=bot),
+            patch("src.librarian.answers.universal_agent.UniversalAgent", return_value=bot),
             patch.object(telegram_reply, "telegram"),
             patch.object(
                 collector,

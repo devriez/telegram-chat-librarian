@@ -22,7 +22,7 @@ services:
   worker:
     build:
       context: .
-      dockerfile: Dockerfile.archive
+      dockerfile: docker/Dockerfile.archive
     init: true
     profiles: [import]
     cpus: "${ARCHIVE_CPUS:-0.50}"
@@ -50,7 +50,7 @@ services:
   withdrawals:
     build:
       context: .
-      dockerfile: Dockerfile.archive
+      dockerfile: docker/Dockerfile.archive
     restart: unless-stopped
     cpus: "0.10"
     mem_limit: 192m

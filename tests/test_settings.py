@@ -7,10 +7,9 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-import embedding_usage
-import embeddings
-import settings
-import subq_usage
+from src.librarian import settings
+from src.librarian.embeddings import embeddings
+from src.librarian.usage import embedding_usage, subq_usage
 
 
 class SettingsTests(TestCase):
@@ -46,6 +45,12 @@ class SettingsTests(TestCase):
 
 
 class ExampleTests(TestCase):
+    def test_application_root_after_package_move(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual(settings.ROOT, root)
+        self.assertEqual(settings.DATA_DIR, root / ".bot-data")
+        self.assertTrue((settings.ROOT / "db/migrations/07-minilm.sql").is_file())
+
     def test_compose_settings_are_documented(self):
         root = Path(__file__).resolve().parents[1]
         compose = (root / "compose.yaml").read_text(encoding="utf-8")

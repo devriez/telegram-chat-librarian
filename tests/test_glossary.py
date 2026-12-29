@@ -6,11 +6,11 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
-import semantic_search
-import subq_usage
-from glossary import SEED, Dictionary
-from glossary.proposals import extract, propose, regression, validate
-from redaction import CleanText
+from src.librarian.glossary import SEED, Dictionary
+from src.librarian.glossary.proposals import extract, propose, regression, validate
+from src.librarian.privacy.redaction import CleanText
+from src.librarian.retrieval import semantic_search
+from src.librarian.usage import subq_usage
 
 WORDS = ["steuerklasse", "штоерклассе"]
 ROW = {"de": "Steuerklasse", "ru": "налоговый класс", "aliases": ["штоерклассе"]}
@@ -34,9 +34,10 @@ class GlossaryTests(TestCase):
     def test_both_branches(self):
         with (
             patch(
-                "semantic_search.psql", side_effect=[json.dumps({"steuerklasse": ROW["ru"]}), "[]"]
+                "src.librarian.retrieval.semantic_search.psql",
+                side_effect=[json.dumps({"steuerklasse": ROW["ru"]}), "[]"],
             ) as sql,
-            patch("minilm.encode", return_value=[]) as encode,
+            patch("src.librarian.embeddings.minilm.encode", return_value=[]) as encode,
         ):
             semantic_search.search(-2, "Steuerklasse")
         encode.assert_called_once_with(ROW["ru"])
@@ -47,9 +48,12 @@ class GlossaryTests(TestCase):
         text = "Steuerklasse STEUERKLASSE. Герман @lohnsteuer user@lohnsteuer.de https://x/lohnsteuer SteuerAlex Finanzamt 0123456 Lohnsteuer42"
         self.assertEqual(extract(text), {"steuerklasse": 2})
 
-    @patch("glossary.proposals.clean", side_effect=unchanged)
+    @patch("src.librarian.glossary.proposals.clean", side_effect=unchanged)
     def test_only_words(self, clean):
-        with patch("telegram_reply.complete_subq", return_value=(json.dumps([ROW]), 1)) as api:
+        with patch(
+            "src.librarian.answers.telegram_reply.complete_subq",
+            return_value=(json.dumps([ROW]), 1),
+        ) as api:
             self.assertEqual(propose(WORDS, "fake"), [ROW])
             self.assertEqual(api.call_args.args[4], WORDS)
             for batch in [[], ["@alice"], ["Name"], ["lohnsteuer 123"]]:
@@ -63,7 +67,7 @@ class GlossaryTests(TestCase):
                 propose(WORDS, "fake")
             self.assertEqual(api.call_count, 2)
 
-    @patch("glossary.proposals.clean", side_effect=unchanged)
+    @patch("src.librarian.glossary.proposals.clean", side_effect=unchanged)
     def test_validation(self, _):
         good = dict(ROW, aliases=["Steuerklasse", *WORDS])
         result = validate([good], WORDS, {})

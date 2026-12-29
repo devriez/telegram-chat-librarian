@@ -10,9 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-import subq_usage
-import telegram_reply as bot
-from redaction import CleanText
+from src.librarian.answers import telegram_reply as bot
+from src.librarian.privacy.redaction import CleanText
+from src.librarian.usage import subq_usage
 
 BERLIN = ZoneInfo("Europe/Berlin")
 NOW = datetime(2026, 12, 20, 15, tzinfo=BERLIN)
@@ -356,7 +356,9 @@ class Replies(unittest.TestCase):
                 for i, name, parent, body in rows
             ]
 
-        def mock_model(instructions, context, timeout):
+        def mock_model(instructions, context, timeout, **kwargs):
+            if "messages" not in context:
+                return {"chat": True, "topics": []}, 0
             for message in context["messages"]:
                 self.assertNotIn("author_name", message)
             return dict(
@@ -377,8 +379,11 @@ class Replies(unittest.TestCase):
             request = ask
             calls = 0
 
-            def ask(instructions, context, timeout):
+            def ask(instructions, context, timeout, **kwargs):
                 nonlocal calls
+                # This opt-in probe measures only the evidence answer and pays for one call.
+                if "messages" not in context:
+                    return {"chat": True, "topics": []}, 0
                 if calls:
                     self.fail(
                         "SubQ requested another step. Probe allows only one API call per sample."

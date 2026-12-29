@@ -7,16 +7,24 @@ Use this map to find the code behind each step.
 
 ## Repository map
 
+Application modules use the `src.librarian` package from the project root
+(`/app` in containers). [Settings](src/librarian/settings.py) derive this root
+from the module path. Glossary resources and the public catalogue live beside
+their loaders. The [Docker allowlist](.dockerignore) limits build inputs.
+Only [archive tools](scripts/archive/) enter the archive image from `scripts/`.
+[Benchmarks](scripts/benchmarks/) keep generated reports in `artifacts/reports/`
+outside Git and Docker. Runtime ledgers and checkpoints stay in `.bot-data/`.
+
 | Area | Entry points and responsibilities |
 | --- | --- |
-| Telegram | [telegram_collect.py](telegram_collect.py) polls for updates, stores messages and starts background threads. [telegram_menu.py](telegram_menu.py) handles onboarding and participant controls. |
-| Local masking | [local_redactor.py](local_redactor.py) runs [nym_small.py](nym_small.py). [redaction.py](redaction.py) combines model spans with [redaction_rules.py](redaction_rules.py) and renders masked and searchable text. |
-| Local vectors | [telegram_embed_worker.py](telegram_embed_worker.py) indexes message passages. [minilm.py](minilm.py) defines passage splitting, encoding and index version. Both local model services use [model_socket.py](model_socket.py) for Unix socket requests. |
-| Chat search | [semantic_search.py](semantic_search.py) combines keyword and vector results and retrieves related messages. [history_dates.py](history_dates.py) interprets Russian dates in Europe/Berlin. [chat_history_mcp.py](chat_history_mcp.py) exposes optional local history tools. |
-| Terminology | [glossary/](glossary/) normalizes queries using `seed.psv` and group additions. `update.py` selects candidates, schedules updates and handles rollback. `proposals.py` requests and checks additions. |
-| Public sources | [knowledge/](knowledge/) contains routing, the topic menu, retrieval and document sync. [official-sources.csv](official-sources.csv) is a catalogue. The code restricts which sources can be fetched. |
-| Answers | [telegram_reply.py](telegram_reply.py) coordinates retrieval, SubQ calls and delivery. [dialogue.py](dialogue.py) tracks follow-ups. [reply_protocol.py](reply_protocol.py), [evidence.py](evidence.py) and [reply_format.py](reply_format.py) validate the response, check cited facts and render Telegram output. |
-| Persistence | [settings.py](settings.py) reads configuration. [database.py](database.py) provides PostgreSQL access. [db/](db/) holds schema, fixtures, migrations and SQL checks. [withdrawals.py](withdrawals.py) records participant choices and reconciles stored data. |
+| Telegram | [telegram_collect.py](src/librarian/telegram/telegram_collect.py) polls for updates, stores messages and starts background threads. [telegram_menu.py](src/librarian/telegram/telegram_menu.py) handles onboarding and participant controls. |
+| Local masking | [local_redactor.py](src/librarian/privacy/local_redactor.py) runs [nym_small.py](src/librarian/privacy/nym_small.py). [redaction.py](src/librarian/privacy/redaction.py) combines model spans with [redaction_rules.py](src/librarian/privacy/redaction_rules.py) and renders masked and searchable text. |
+| Local vectors | [telegram_embed_worker.py](src/librarian/embeddings/telegram_embed_worker.py) indexes message passages. [minilm.py](src/librarian/embeddings/minilm.py) defines passage splitting, encoding and index version. Both local model services use [model_socket.py](src/librarian/model_socket.py) for Unix socket requests. |
+| Chat search | [semantic_search.py](src/librarian/retrieval/semantic_search.py) combines keyword and vector results and retrieves related messages. [history_dates.py](src/librarian/retrieval/history_dates.py) interprets Russian dates in Europe/Berlin. [chat_history_mcp.py](src/librarian/retrieval/chat_history_mcp.py) exposes optional local history tools. |
+| Terminology | [glossary/](src/librarian/glossary/) normalizes queries using `seed.psv` and group additions. `update.py` selects candidates, schedules updates and handles rollback. `proposals.py` requests and checks additions. |
+| Public sources | [knowledge/](src/librarian/knowledge/) contains routing, the topic menu, retrieval and document sync. [official-sources.csv](src/librarian/knowledge/official-sources.csv) is a catalogue. The code restricts which sources can be fetched. |
+| Answers | [telegram_reply.py](src/librarian/answers/telegram_reply.py) coordinates retrieval, SubQ calls and delivery. [dialogue.py](src/librarian/dialogue/dialogue.py) tracks follow-ups. [reply_protocol.py](src/librarian/answers/reply_protocol.py), [evidence.py](src/librarian/answers/evidence.py) and [reply_format.py](src/librarian/answers/reply_format.py) validate the response, check cited facts and render Telegram output. |
+| Persistence | [settings.py](src/librarian/settings.py) reads configuration. [database.py](src/librarian/storage/database.py) provides PostgreSQL access. [db/](db/) holds schema, fixtures, migrations and SQL checks. [withdrawals.py](src/librarian/privacy/withdrawals.py) records participant choices and reconciles stored data. |
 | Operations | [scripts/](scripts/) contains export inspection, archive import and opt-in public-source evaluations. [tests/](tests/) contains regression tests. [CI](.github/workflows/ci.yml) runs checks on code, containers and the database. |
 
 ## From Telegram to an answer
@@ -34,8 +42,16 @@ Use this map to find the code behind each step.
    because there is no raw-text retry queue.
 4. The embedding thread processes eligible cleaned messages and synthetic
    fixtures asynchronously. It retries indexing after model failures. The
-   MiniLM index identifier includes model and masking revisions so retrieval
-   can exclude incompatible passages.
+   MiniLM index keeps its v2 compatibility identifier. Both v2 and v3
+   cleaned rows with the pinned model are eligible. The encoder, text hashes
+   and chunking are unchanged. Existing rows are not rewritten.
+
+Masking revision v3 adds a second local prediction for a small vocabulary
+in full-string translation questions, creative naming prompts, object lists and game labels. It
+requires only name or surname predictions within the candidate word and
+no sensitive prediction after lowercasing it. Original spelling is preserved.
+Independent rule spans still apply. The model service and client check the
+same revision and reject mismatches.
 
 ### Questions and follow-ups
 
@@ -44,37 +60,77 @@ Use this map to find the code behind each step.
    ID within the chat and topic, allowing multiple senders to continue a branch.
    Implicit follow-ups use the sender and thread. Masked context lives in memory
    and disappears on restart.
-2. The glossary normalizes the local query before both search branches.
-   PostgreSQL keyword matches take priority, and MiniLM adds similar passages.
-   Hybrid search still returns keyword results if MiniLM is unavailable.
-3. With `KNOWLEDGE_ENABLED=1`, an extra SubQ call routes the masked question.
-   [routing.py](knowledge/routing.py) and [topics.py](knowledge/topics.py)
-   constrain the choice to known topics. Python builds the German search
+2. [UniversalAgent](src/librarian/answers/universal_agent.py) uses one SubQ policy for group
+   conversation and tool selection. The public topic menu is scoped to
+   official retrieval. A narrow check rejects common false business-only
+   disclaimers. The model can still misinterpret an ambiguous request.
+3. For chat search the glossary normalizes the query before PostgreSQL
+   keyword lookup and MiniLM retrieval. Keywords still work during a local
+   vector outage. With `KNOWLEDGE_ENABLED=1`, [topics.py](src/librarian/knowledge/topics.py)
+   restricts public retrieval to known topics. Python builds the German
    phrase locally. Public retrieval excludes sources last checked over 31 days ago.
+   A mixed request runs both searches concurrently.
 4. SubQ can use masked chat evidence and public excerpts. The bot checks
    references against the current search and compares explicit dates, times,
    schedules and prices with cited evidence. These checks cover specific
    formats and cannot establish the truth of every claim.
-5. [conversation.py](conversation.py) handles ordinary group questions after
-   unsuccessful searches and optional reasoning over supported facts. A separate
-   SubQ call receives masked context without unrelated search hits. The local
-   arithmetic tool accepts a limited set of decimal expressions. Generated
-   conversation is escaped and rendered separately from cited evidence.
+5. [conversation.py](src/librarian/dialogue/conversation.py) validates plain text and identifies
+   explicit history requests. B retains its separate conversation path for
+   comparisons. Private requests use the base TelegramReplies policy.
 6. The bot resolves links locally and sends the reply. Only successful
    delivery advances the conversation. The [MCP interface](README.md#optional-mcp-server)
    exposes chat retrieval independently of Telegram answer generation.
+
+### Group agent
+
+[UniversalAgent](src/librarian/answers/universal_agent.py) overrides group answers only. The collector
+instantiates this subclass of TelegramReplies. It presents the same policy on
+each step and lets SubQ select a chat query, a scoped read, an official topic
+lookup or a final answer. It reuses the answer transport,
+budget ledger, masked dialogue, temporary IDs and evidence checks. The search_both action
+validates both arguments before starting concurrent retrieval through the
+same helper as B. C allows two distinct chat searches, two scoped reads and
+one public lookup. Two empty chat searches with no other evidence end the
+loop early. A failed public lookup can leave a cited chat answer with a
+notice about the missing source.
+
+C records completed chat queries before emitting the standard history miss.
+An early no_answer on an ordinary group turn triggers local retrieval. Resolved
+follow-ups supply the masked subject. A small text guard catches common
+Russian miss claims in direct replies but cannot recognize every paraphrase.
+A masked draft gets at most one rewrite within the existing call budget.
+Only the original context, validated temporary IDs and a generic instruction
+are available for the retry. The draft stays out of dialogue and retry inputs.
+The replacement passes the same masking and citation checks. Another marker
+or changed IDs produce a neutral notice without advancing memory.
+The group path has a smaller output schema and differs in retrieval
+and validation details. An A/B/C comparison measures complete implementations.
+
+[The comparison runner](scripts/benchmarks/compare_agents.py) loads the three changed
+runtime modules for A from Git revision 25b2781. It shares unchanged local
+dependencies, loads B from the workspace and runs C separately. The runner
+bypasses delivery, substitutes synthetic topic documents for public search,
+and creates a temporary local history database. The live option sends masked
+synthetic inputs to SubQ. It shares the normal test ledger and caps additional
+estimated spend and outstanding reservations at USD 1 across restarts.
+The --bc mode skips A and uses a separate question set and result directory.
+It records retrieved chat IDs and joint search requests for paired analysis.
+The --bc2 mode uses another independent result directory and new paired
+questions. A per-instance wrapper records whether C attempted a rewrite
+without retaining rejected drafts. The offline scorer flags visible markers
+and standard history misses without retrieval.
 
 ## Models, data boundaries and costs
 
 | Component | Input and purpose | Cost control |
 | --- | --- | --- |
-| Nym Small and v2 rules | Raw text for local masking | Local compute in a network-disabled service |
+| Nym Small and v3 masking | Raw text for local masking | Local compute in a network-disabled service |
 | MiniLM | Clean chat passages and local queries, 384 dimensions | Local compute in a separate network-disabled service |
-| SubQ Savant | Masked questions, recent masked context and evidence for answers. Optional routing and glossary proposals use separate calls. Glossary proposals receive candidate words. | [subq_usage.py](subq_usage.py) reserves estimated USD before calls. Glossary updates also have a monthly cap. |
-| Voyage 4 Large | Public passages and fixed German topic phrases, 1024 dimensions. The live chat path sends neither messages nor user questions to Voyage. | [embeddings.py](embeddings.py) and [embedding_usage.py](embedding_usage.py) enforce request and token limits. |
-| Voyage 4 Lite | [seed_embeddings.py](seed_embeddings.py) embeds selected synthetic fixtures for the older vector path. | Uses the Voyage allowance. Live history search uses MiniLM. |
+| SubQ Savant | Masked questions, recent masked context and evidence for answers. The first group call routes or answers. Glossary proposals use separate calls. Glossary proposals receive candidate words. | [subq_usage.py](src/librarian/usage/subq_usage.py) reserves estimated USD before calls. Glossary updates also have a monthly cap. |
+| Voyage 4 Large | Public passages and fixed German topic phrases, 1024 dimensions. The live chat path sends neither messages nor user questions to Voyage. | [embeddings.py](src/librarian/embeddings/embeddings.py) and [embedding_usage.py](src/librarian/usage/embedding_usage.py) enforce request and token limits. |
+| Voyage 4 Lite | [seed_embeddings.py](src/librarian/embeddings/seed_embeddings.py) embeds selected synthetic fixtures for the older vector path. | Uses the Voyage allowance. Live history search uses MiniLM. |
 
-[budget_alerts.py](budget_alerts.py) handles warnings. [usage_report.py](usage_report.py)
+[budget_alerts.py](src/librarian/usage/budget_alerts.py) handles warnings. [usage_report.py](src/librarian/usage/usage_report.py)
 reads local SQLite ledgers without provider requests. A zero allowance blocks
 new requests. The rates in the accounting code are estimates for local budget
 enforcement. Preserve the ledgers across deployments to retain spending history.
@@ -82,7 +138,7 @@ enforcement. Preserve the ledgers across deployments to retain spending history.
 ## PostgreSQL and persistent state
 
 [01-schema.sql](db/01-schema.sql) initializes PostgreSQL 17 with pgvector.
-[02-fixtures.sql](db/02-fixtures.sql) adds synthetic local data. Initialization
+[02-fixtures.sql](db/fixtures/02-fixtures.sql) adds synthetic local data. Initialization
 scripts run only on a fresh volume. Review [migrations](db/migrations/) in
 numeric order for upgrades. The collector applies 04 and 06–09 at startup,
 plus 05 when replies are enabled. Migration 06 rebuilds the full-text index
@@ -105,16 +161,16 @@ for deletion limits and operational steps.
 
 ## Runtime and configuration
 
-The [bot image](Dockerfile) runs Python 3.13 with `telegram_collect.py --reply --embeddings`.
-The [model image](Dockerfile.redactor) serves the local models. Run one polling
-collector per token. [settings.py](settings.py) gives explicit environment
+The [bot image](docker/Dockerfile) runs Python 3.13 with `python -m src.librarian.telegram.telegram_collect --reply --embeddings`.
+The [model image](docker/Dockerfile.redactor) serves the local models. Run one polling
+collector per token. [settings.py](src/librarian/settings.py) gives explicit environment
 values, including empty strings, precedence over the root `.env` file.
 
 | Environment | Services and state |
 | --- | --- |
 | [Local Compose](compose.yaml) | `db`, `bot`, `redactor` and `minilm`. Uses `.env`, `.bot-data/` and a database initialized with fixtures. |
 | [VPS Compose](compose.vps.yaml) | Uses `.env.vps`, `.vps-data/` and a separate database without fixtures. The `live` profile starts the bot and models. Both provider allowances default to zero. |
-| [Archive Compose](compose.archive.yaml) | An internal network connects a dedicated database, withdrawal watcher and optional `import` worker built from [Dockerfile.archive](Dockerfile.archive). The worker reads a mounted export and selection, runs models locally and checkpoints batches. It shares the author key and withdrawal records with the corresponding bot installation. |
+| [Archive Compose](compose.archive.yaml) | An internal network connects a dedicated database, withdrawal watcher and optional `import` worker built from [Dockerfile.archive](docker/Dockerfile.archive). The worker reads a mounted export and selection, runs models locally and checkpoints batches. It shares the author key and withdrawal records with the corresponding bot installation. |
 
 Use [.env.example](.env.example) for local names and the VPS Compose file for
 the exact `VPS_*` mappings. Some names differ beyond the prefix.
@@ -125,14 +181,14 @@ the exact `VPS_*` mappings. Some names differ beyond the prefix.
 - **Answers** — `SUBQ_API_KEY`, `SUBQ_REASONING_EFFORT` and `SUBQ_BUDGET_USD`
   control model access, reasoning effort and total spending.
 - **Public retrieval** — `VOYAGE_API_KEY`, `VOYAGE_RPM` and `VOYAGE_TOKEN_LIMIT`
-  govern embeddings. Run [knowledge.sync](knowledge/sync.py) explicitly before
+  govern embeddings. Run [src.librarian.knowledge.sync](src/librarian/knowledge/sync.py) explicitly before
   enabling `KNOWLEDGE_ENABLED`. Sync can incur charges and has no built-in timer.
 - **Glossary** — `GLOSSARY_AUTO` enables the collector's scheduled thread.
   `GLOSSARY_MIN_USES`, `GLOSSARY_MIN_MESSAGES` and `GLOSSARY_MIN_AUTHORS` filter
   candidates. `GLOSSARY_BUDGET_USD` limits monthly spending within the total.
-- **Archive** — [inspect_telegram_export.py](scripts/inspect_telegram_export.py)
-  inspects the export, [import_archive.py](scripts/import_archive.py) validates
-  the selection and [archive_worker.py](scripts/archive_worker.py) handles
+- **Archive** — [inspect_telegram_export.py](scripts/archive/inspect_telegram_export.py)
+  inspects the export, [import_archive.py](scripts/archive/import_archive.py) validates
+  the selection and [archive_worker.py](scripts/archive/archive_worker.py) handles
   resumable imports. See [archive setup](README.md#local-archive-import) for
   `ARCHIVE_*` settings and authorization steps.
 
@@ -151,5 +207,5 @@ the exact `VPS_*` mappings. Some names differ beyond the prefix.
   choices while an import is running.
 
 For verification, start with [local checks](CONTRIBUTING.md#local-checks) and
-[db/check.sql](db/check.sql). The scripts `check_guidance.py` and
+[db/checks/check.sql](db/checks/check.sql). The scripts `check_guidance.py` and
 `check_law_dialogue.py` are opt-in integrations that can incur API charges.

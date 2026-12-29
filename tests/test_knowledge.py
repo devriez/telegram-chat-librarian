@@ -2,13 +2,13 @@ import json
 from unittest import TestCase
 from unittest.mock import patch
 
-import knowledge
-import telegram_reply as bot
-from dialogue import Exchange, Turn
-from embedding_usage import EmbeddingError
-from knowledge.routing import route
-from knowledge.topics import topic
-from redaction import CleanText
+from src.librarian import knowledge
+from src.librarian.answers import telegram_reply as bot
+from src.librarian.dialogue.dialogue import Exchange, Turn
+from src.librarian.knowledge.routing import route
+from src.librarian.knowledge.topics import topic
+from src.librarian.privacy.redaction import CleanText
+from src.librarian.usage.embedding_usage import EmbeddingError
 
 LAW = dict(
     code="ao_1977_355",
@@ -62,8 +62,8 @@ class PublicTests(TestCase):
                 self.agent, "ask_subq", side_effect=[(dict(PLAN, chat=True), 0), (result([1]), 0)]
             ) as llm,
             patch.object(bot, "search") as search,
-            patch("knowledge.request_vectors", return_value=[[0.0]]) as api,
-            patch("knowledge.rank", return_value=[[LAW]]),
+            patch("src.librarian.knowledge.request_vectors", return_value=[[0.0]]) as api,
+            patch("src.librarian.knowledge.rank", return_value=[[LAW]]),
         ):
             answer = self.agent.answer("private", "А какой срок?", turn=turn)
             search.assert_not_called()
@@ -72,6 +72,32 @@ class PublicTests(TestCase):
             self.assertIn(LAW["url"], answer)
             self.assertNotIn("t.me", answer)
             self.assertIsNotNone(turn.pending)
+
+    def test_group_official_only_excludes_quoted_chat_from_evidence(self):
+        with (
+            patch.object(self.agent, "ask_subq", side_effect=[(PLAN, 0), (result([1]), 0)]) as llm,
+            patch.object(bot, "read_message", return_value=ROW),
+            patch.object(bot, "search") as chat,
+            patch("src.librarian.knowledge.routing.search_knowledge", return_value=[LAW]) as lookup,
+        ):
+            answer = self.agent.answer(
+                "group", "А какой срок по закону?", turn=Turn(quoted_id=2345)
+            )
+        chat.assert_not_called()
+        lookup.assert_called_once_with([27])
+        self.assertIn(LAW["url"], answer)
+        self.assertNotIn("t.me", answer)
+        self.assertEqual(llm.call_count, 2)
+        self.assertEqual(llm.call_args_list[0].args[1]["quote"], ROW["body"])
+        self.assertNotIn(ROW["body"], str(llm.call_args.args[1]))
+
+    def test_private_cannot_take_direct_group_route(self):
+        with (
+            patch.object(self.agent, "ask_subq", return_value=({"text": "Привет"}, 0)),
+            patch.object(bot, "search") as chat,
+        ):
+            self.assertEqual(self.agent.answer("private", "Привет"), bot.routing.FAILED)
+            chat.assert_not_called()
 
     def test_mixed_and_outage(self):
         for fail in [False, True]:
@@ -83,7 +109,7 @@ class PublicTests(TestCase):
                 ),
                 patch.object(bot, "search", return_value=[ROW]),
                 patch(
-                    "knowledge.routing.search_knowledge",
+                    "src.librarian.knowledge.routing.search_knowledge",
                     side_effect=EmbeddingError("private") if fail else None,
                     return_value=[LAW],
                 ),
@@ -105,7 +131,7 @@ class PublicTests(TestCase):
                 ),
                 patch.object(bot, "search") as chat,
                 patch.object(bot, "read_message") as read,
-                patch("knowledge.routing.search_knowledge", return_value=[LAW]),
+                patch("src.librarian.knowledge.routing.search_knowledge", return_value=[LAW]),
             ):
                 answer = self.agent.answer("private", "Норма?")
                 self.assertIn(LAW["url"], answer)
@@ -118,7 +144,7 @@ class PublicTests(TestCase):
                 self.agent, "ask_subq", side_effect=[(PLAN, 0), (result([1, 2]), 0)]
             ) as llm,
             patch.object(bot, "search", side_effect=[[], [ROW]]) as chat,
-            patch("knowledge.routing.search_knowledge", return_value=[LAW]) as lookup,
+            patch("src.librarian.knowledge.routing.search_knowledge", return_value=[LAW]) as lookup,
         ):
             answer = self.agent.answer("group", "Как участники подавали Einspruch и какой срок?")
             self.assertEqual(chat.call_args.args[1], "Einspruch")
@@ -129,16 +155,21 @@ class PublicTests(TestCase):
 
     def test_malicious_url(self):
         with patch(
-            "knowledge.psql", return_value=json.dumps([dict(LAW, url="https://invalid.example/")])
+            "src.librarian.knowledge.psql",
+            return_value=json.dumps([dict(LAW, url="https://invalid.example/")]),
         ):
             self.assertEqual(knowledge.rank([0]), [])
 
     def test_disabled_remains_local(self):
         self.agent.knowledge_enabled = False
         with (
-            patch.object(self.agent, "ask_subq", return_value=(result([1]), 0)),
+            patch.object(
+                self.agent,
+                "ask_subq",
+                side_effect=[({"chat": True, "topics": []}, 0), (result([1]), 0)],
+            ),
             patch.object(bot, "search", return_value=[ROW]),
-            patch("knowledge.request_vectors") as api,
+            patch("src.librarian.knowledge.request_vectors") as api,
         ):
             self.agent.answer("group", "Что писали?")
             api.assert_not_called()

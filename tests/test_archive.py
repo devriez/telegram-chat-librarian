@@ -6,10 +6,10 @@ from threading import Event
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
-from redaction import RedactionError, redact
-from scripts import archive_worker as worker
-from scripts import import_archive as archive
-from withdrawals import ledger
+from scripts.archive import archive_worker as worker
+from scripts.archive import import_archive as archive
+from src.librarian.privacy.redaction import RedactionError, redact
+from src.librarian.privacy.withdrawals import ledger
 
 CHAT = -1000000000123
 

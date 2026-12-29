@@ -13,7 +13,7 @@ Ask a question in Russian and get an answer grounded in one Telegram group's mes
 >
 > **Answer** — В библиотеке. Понадобится читательский билет.
 >
-> **Source** — [Message 2 in the sample data](db/02-fixtures.sql#L15)
+> **Source** — [Message 2 in the sample data](db/fixtures/02-fixtures.sql#L15)
 
 [Try a local search](#try-search-without-a-telegram-bot) · [Run the bot](#run-the-bot) · [Architecture](#architecture) · [Development](#development)
 
@@ -36,7 +36,7 @@ FROM search_messages(-1002000000001, 'проектор');
 SQL
 ```
 
-On a fresh local volume, the results include messages 1 and 2 about borrowing a projector. Docker runs `db/01-schema.sql` and `db/02-fixtures.sql` only when initializing the volume. For an existing database, review the migrations in `db/migrations/` before upgrading.
+On a fresh local volume, the results include messages 1 and 2 about borrowing a projector. Docker runs `db/01-schema.sql` and `db/fixtures/02-fixtures.sql` only when initializing the volume. For an existing database, review the migrations in `db/migrations/` before upgrading.
 
 ## Run the bot
 
@@ -51,6 +51,9 @@ docker compose logs -f bot
 ```
 
 Wait for the collector to report the intended group ID. Post a fact in the group, then mention the bot in a second message and ask about it. Use `docker compose stop bot` to pause collection and replies.
+
+For a BuildKit error involving a non-ASCII checkout path, see the
+[per-service build instructions](CONTRIBUTING.md#local-checks).
 
 ### Local settings
 
@@ -81,17 +84,15 @@ bot in a reply to another participant uses the searchable local copy of that
 message when available. The bot ignores raw Telegram quotes. Mentions and
 direct replies to the bot are excluded from indexing.
 
-The bot searches again on each turn. It links supported answers to the
-retrieved messages. For ordinary questions with no useful evidence, it can
-chat, ask a clarifying question or reconsider earlier assumptions. It can
-also add a separate inference after a sourced answer. Conversation uses
-masked dialogue and optionally a searchable parent or checked summary.
-It has no web access. The model can request up to eight local decimal
-calculations using parentheses and the four basic arithmetic operations.
-The model still chooses the formulas and interprets results. Conversation
-and calculations share the five-call SubQ limit and 45-second deadline.
-They can increase actual usage. Private answers, explicit history lookups
-and official-source misses retain their source requirements.
+The collector uses [UniversalAgent](src/librarian/answers/universal_agent.py) (C) for groups.
+Conversation is open to any topic. The catalog only limits public retrieval.
+The same policy can answer in one call, search the group, retrieve enabled
+official topics, or request both together. The model handles arithmetic
+directly without an independent calculation check. It has no web access.
+The bot verifies source IDs against current evidence and builds links locally.
+A masked answer can be rephrased once. All steps share the five-call SubQ
+limit and 45-second deadline. Private answers keep their existing access
+checks and source policy. B remains available for local comparisons.
 
 Memory holds six delivered exchanges per branch, each expiring after 30
 minutes. Up to 512 sender/thread and message keys share the in-process
@@ -108,16 +109,18 @@ ELSTER, BMF, Bundesagentur für Arbeit and Deutsche Rentenversicherung. SubQ
 receives the document type in each result. The public topic menu has 70 entries.
 Apply migration 09, rebuild the bot image and make sure the database is running.
 Set a Voyage key, token allowance and RPM limit. Import explicitly with
-`docker compose run --rm --no-deps -T bot python -m knowledge.sync`.
+`docker compose run --rm --no-deps -T bot python -m src.librarian.knowledge.sync`.
 Use the appropriate Compose file and environment for the target installation.
 The command makes paid API requests for new or changed passages. Review
 unavailable sections and repeat the sync periodically. No timer is installed.
 Sections last checked more than 31 days ago are excluded.
 
 After a successful import set `KNOWLEDGE_ENABLED=1` or `VPS_KNOWLEDGE_ENABLED=1`
-and recreate the bot. This adds a SubQ routing call to each Telegram question.
-SubQ sees the masked question with its resolved subject and any available masked parent excerpt. Python reconstructs
-a German topic from a fixed menu. No question text or messages go to Voyage.
+and recreate the bot. This adds the topic menu to group routing and enables
+public-only routing in private. Group routing works with public search off.
+SubQ sees the masked question, recent dialogue and any eligible masked
+parent excerpt in the group. Python reconstructs a German topic from a
+fixed menu. No question text or messages go to Voyage.
 The answer call can see both public excerpts and masked chat evidence when
 authorized. The optional MCP server continues to search local chat history.
 
@@ -128,13 +131,24 @@ The PostgreSQL volume holds messages and vectors. The `.bot-data/` directory hol
 Once both ledgers exist, inspect local usage without calling either API.
 
 ```sh
-docker compose exec bot python usage_report.py
+docker compose exec bot python -m src.librarian.usage.usage_report
 ```
 
 ## Architecture
 
 The collector routes mentions and replies to the bot before masking. Compose runs local Nym Small
-and v2 rules over a shared Unix socket in a container with networking disabled.
+with v3 masking over a shared Unix socket in a container with networking disabled.
+For a narrow set of vocabulary questions, naming prompts, noun lists and game labels, v3
+checks a possible name again with just that word lowercased. Other sensitive
+labels and rule matches remain protected. The vocabulary is limited and
+ambiguous words can still be misclassified. Stored v2 messages and vectors
+remain searchable. Earlier redactions cannot be reversed from stored data.
+Use matching bot and redactor builds for the socket revision check.
+With the pinned models and a cached pgvector image, verify compatibility in
+a disposable, network-disabled Docker database using
+`RUN_MASK_FIXTURE=1 RUN_SUBQ_TEST=0 .venv/bin/python -m unittest discover -s tests -p test_minilm.py`
+from the repository root.
+
 Telegram questions use marker-free text for local search and masked text for
 SubQ. MiniLM runs in another network-disabled container. The embedding worker
 indexes only authorized cleaned text or explicit synthetic fixtures. A model
@@ -147,16 +161,16 @@ The optional scheduled job starts with the collector when `GLOSSARY_AUTO=1`
 (`VPS_GLOSSARY_AUTO=1` on the VPS). Leave it off until processing is authorized.
 It checks daily for the first successful batch of each UTC month. The default
 monthly cap is USD 0.10 within the global SubQ budget. Thresholds are in
-[.env.example](.env.example). Inside the bot container, `python -m glossary.update`
+[.env.example](.env.example). Inside the bot container, `python -m src.librarian.glossary.update`
 forces a batch, including a possible paid call, even when scheduling is off.
 Inspect version numbers using `SELECT chat_id, version, active, created_at FROM glossary_versions`.
-Use `python -m glossary.update --rollback VERSION` for the configured group
+Use `python -m src.librarian.glossary.update --rollback VERSION` for the configured group
 or pass 0 for the seed. Rollback does not contact SubQ.
 
 ```mermaid
 flowchart TD
     Group["Telegram"] -->|Messages, captions, edits and questions| Collector
-    Collector <-->|Local socket| Redactor["Nym Small + v2 rules"]
+    Collector <-->|Local socket| Redactor["Nym Small + v3 masking"]
     Collector -->|Masked text and search text| DB[("PostgreSQL")]
     Collector -->|Clean question| Agent["Answer service"]
     MCP["MCP client"] --> Search["History search"]
@@ -269,8 +283,8 @@ Run from the repository root with the development dependencies installed.
 Keep exports and selection files private and outside version control.
 
 ```sh
-python -m scripts.import_archive /private/ChatExport_example
-python -m scripts.import_archive /private/result.json --chat-id -1001234567890
+python -m scripts.archive.import_archive /private/ChatExport_example
+python -m scripts.archive.import_archive /private/result.json --chat-id -1001234567890
 ```
 
 The default is an offline inventory. A directory means Russian Telegram Desktop HTML
@@ -291,7 +305,7 @@ missing senders, via-bot entries and explicit cross-peer replies. Duplicate mess
 IDs abort the run. Only explicit topic IDs are retained.
 
 ```sh
-python -m scripts.import_archive /private/result.json --chat-id -1001234567890 --selection /private/selection.json
+python -m scripts.archive.import_archive /private/result.json --chat-id -1001234567890 --selection /private/selection.json
 ```
 
 Review the selection count before adding `--apply`. Use a disposable staging database
@@ -362,7 +376,7 @@ Use Python 3.13 or newer with time zone data. The default tests run offline. The
 ```sh
 python3 -m unittest discover -s tests
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pip install -r requirements/requirements-dev.txt
 .venv/bin/ruff check .
 .venv/bin/ruff format --check .
 ```
@@ -373,9 +387,9 @@ These commands use no cloud API. Run the fixture check without another worker
 processing the same group.
 
 ```sh
-.venv/bin/python -c 'from telegram_embed_worker import process_batch
+.venv/bin/python -c 'from src.librarian.embeddings.telegram_embed_worker import process_batch
 while process_batch(-1002000000001): pass'
-.venv/bin/python semantic_search.py -1002000000001 'проектор' --hybrid
+.venv/bin/python -m src.librarian.retrieval.semantic_search -1002000000001 'проектор' --hybrid
 ```
 
 ### Offline redaction tests
@@ -396,7 +410,7 @@ all query windows. The hybrid threshold is 0.45 for semantic-only hits.
 Never reuse the legacy Voyage embedding table as a MiniLM index.
 
 ```sh
-.venv/bin/python -m pip install -r requirements-redaction.txt
+.venv/bin/python -m pip install -r requirements/requirements-redaction.txt
 NYM_TEST_DIR=.bot-data/nym-small MINILM_TEST_DIR=.bot-data/minilm RUN_SUBQ_TEST=0 .venv/bin/python -m unittest discover -s tests
 ```
 
@@ -413,25 +427,72 @@ access disabled. Redaction alone does not authorize external processing.
 Install the MCP package in the development environment. Configure your MCP client to launch the following command over stdio with absolute paths to the interpreter and script.
 
 ```sh
-.venv/bin/python -m pip install -r requirements-mcp.txt
-.venv/bin/python chat_history_mcp.py
+.venv/bin/python -m pip install -r requirements/requirements-mcp.txt
+.venv/bin/python -m src.librarian.retrieval.chat_history_mcp
 ```
 
 The server exposes `search` and `get_message` for `TELEGRAM_TEST_CHAT_ID`. Search accepts an inclusive `since` and exclusive `until` as ISO 8601 timestamps with time zones. Give access only to clients trusted to read group history.
+
+### Local agent comparison
+
+[The 100 synthetic cases](scripts/benchmarks/agent_cases.py) exercise the deployed baseline
+at 25b2781, the B router and C. Saved results predate the switch to C and
+v3 masking. Re-scoring saved outputs does not test the current code. Run the
+[offline tests](tests/test_universal_agent.py) without any provider account.
+
+The optional paid runner requires explicit approval, Git history for 25b2781,
+local model files, a cached pgvector image, Docker and a configured SubQ key.
+Only for an authorized run, use `.venv/bin/python -m scripts.benchmarks.compare_agents --live`.
+The previous run used a calculator. Its scores predate the change to direct arithmetic.
+The runner skips completed cases under `.bot-data/agent-abc/`. Keep the code, test data
+and ledger unchanged when resuming. After completion, run
+`.venv/bin/python -m scripts.benchmarks.score_agents` offline to regenerate the Markdown
+summary and CSV in `artifacts/reports/`. This directory is local and ignored by Git. Synthetic topic markers test routing, not legal accuracy.
+
+For the [second set](scripts/benchmarks/bc_cases.py), both B and C handle arithmetic
+directly. The authorized command is
+`.venv/bin/python -m scripts.benchmarks.compare_agents --live --bc --workers 10`.
+This mode skips A and stores completed trials under `.bot-data/agent-bc/`.
+Run `.venv/bin/python -m scripts.benchmarks.score_agents --bc` offline to rebuild the
+paired report (`agent-bc-report.md`) and answers (`agent-bc-results.csv`).
+See the review (`agent-bc-review.md`) for limitations and examples.
+The recorded scores predate the history-miss guard and masked-answer retry.
+To exercise C with local Nym and scripted model replies, run
+`NYM_TEST_DIR=.bot-data/nym-small RUN_SUBQ_TEST=0 .venv/bin/python -m unittest discover -s tests -p test_universal_agent.py`
+with the pinned files installed. Nym can classify a common word as a given
+name depending on context. The retry never restores masked spans.
+
+The [third set](scripts/benchmarks/bc2_cases.py) tests short follow-ups, implicit
+history requests and words that may look like names. Use
+`.venv/bin/python -m scripts.benchmarks.compare_agents --live --bc2 --workers 10`
+only with explicit approval. It skips completed trials in
+`.bot-data/agent-bc2/` and shares the original comparison spending ceiling.
+Use `.venv/bin/python -m scripts.benchmarks.score_agents --bc2` offline to rebuild
+the report (`agent-bc2-report.md`) and answer table (`agent-bc2-results.csv`).
+The review (`agent-bc2-review.md`) explains the masking and scoring limitations.
 
 ### Code map
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module map, data flows, model boundaries, database tables and deployment settings.
 
-| Files | Responsibility |
+Run commands from the repository root with `python -m src.librarian.<area>.<module>`
+or `python -m scripts.<area>.<module>`. No editable installation is required.
+
+| Directory | Responsibility |
 | --- | --- |
-| `settings.py`, `database.py` | Environment and file settings, database access |
-| `telegram_collect.py`, `telegram_embed_worker.py` | Polling, edit handling and local passage indexing |
-| `semantic_search.py`, `minilm.py`, `history_dates.py`, `glossary/` | Local chat retrieval, query normalization and Russian date parsing in Europe/Berlin |
-| `knowledge/`, `embeddings.py` | Public document retrieval and Voyage requests |
-| `telegram_reply.py`, `reply_protocol.py`, `reply_format.py` | Answer workflow, model output validation and Telegram rendering |
-| `dialogue.py`, `conversation.py` | Reply branches, group conversation and local arithmetic |
-| `embedding_usage.py`, `subq_usage.py`, `budget_alerts.py` | Spending limits, reservations and warnings |
+| [telegram](src/librarian/telegram/) | Polling, edits, onboarding and participant controls |
+| [answers](src/librarian/answers/) and [dialogue](src/librarian/dialogue/) | Group agent, reply branches, evidence checks and Telegram rendering |
+| [privacy](src/librarian/privacy/) | Local masking, contextual noun checks and withdrawals |
+| [retrieval](src/librarian/retrieval/) and [glossary](src/librarian/glossary/) | Chat search, Russian dates, normalization and local MCP tools |
+| [knowledge](src/librarian/knowledge/) | Topic routing, source catalogue and public retrieval |
+| [embeddings](src/librarian/embeddings/) | Local MiniLM indexing, synthetic fixtures and Voyage requests |
+| [storage](src/librarian/storage/) and [db](db/) | PostgreSQL access, schema, migrations, fixtures and checks |
+| [usage](src/librarian/usage/) | Spending limits, reservations and warnings |
+| [scripts/archive](scripts/archive/) and [scripts/benchmarks](scripts/benchmarks/) | Import tools, synthetic evaluations and offline scoring |
+| [docker](docker/) and [requirements](requirements/) | Image definitions and dependency lists |
+
+[Settings](src/librarian/settings.py) resolve `.env`, `.bot-data/` and SQL paths
+from the repository root. Existing data directories stay in place.
 
 ## VPS deployment
 

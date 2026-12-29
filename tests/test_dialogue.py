@@ -5,11 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import TestCase
 from unittest.mock import patch
 
-import telegram_reply as bot
-from dialogue import TTL, DialogueMemory, conversation_key
-from evidence import matching_thread, verify
-from redaction import CleanText
-from reply_protocol import IncompleteAnswer
+from src.librarian.answers import telegram_reply as bot
+from src.librarian.answers.evidence import matching_thread, verify
+from src.librarian.answers.reply_protocol import IncompleteAnswer
+from src.librarian.dialogue.dialogue import TTL, DialogueMemory, conversation_key
+from src.librarian.privacy.redaction import CleanText
 
 
 def message(chat=-1, user=7, thread=3):
@@ -23,7 +23,7 @@ def message(chat=-1, user=7, thread=3):
 
 class DialogueTests(TestCase):
     def setUp(self):
-        timer = patch("dialogue.Timer")
+        timer = patch("src.librarian.dialogue.dialogue.Timer")
         timer.start()
         self.addCleanup(timer.stop)
         self.memory = DialogueMemory()
@@ -36,7 +36,7 @@ class DialogueTests(TestCase):
         self.memory.commit(self.key, turn)
 
     def test_isolation_and_expiry(self):
-        with patch("dialogue.time.monotonic", return_value=1) as now:
+        with patch("src.librarian.dialogue.dialogue.time.monotonic", return_value=1) as now:
             self.save("Где клуб «Парус»?")
             for msg in (message(user=8), message(chat=7), message(thread=9)):
                 self.assertFalse(self.memory.begin(conversation_key(msg)).previous)
