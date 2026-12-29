@@ -51,7 +51,7 @@ class DialogueTests(TestCase):
         self.save("Когда там открыто?")
         self.save("А по выходным?")
         turn = self.memory.begin(self.key)
-        self.assertEqual(len(turn.previous), 2)
+        self.assertEqual(len(turn.previous), 3)
         self.assertIn("мастерская", turn.resolve("А сколько стоит?"))
         for q in ["А когда клуб «Парус»?", "Во сколько начинается ярмарка?"]:
             turn = self.memory.begin(self.key)

@@ -6,6 +6,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
+- Continue group conversations by replying to the bot. Keep six exchanges per branch for 30 minutes, link matching chat evidence and support conversational replies with optional local arithmetic.
+
 - Add Telegram privacy controls and a private menu for participants.
 
 - Preview Telegram exports and stage approved messages with a resumable offline MiniLM worker.

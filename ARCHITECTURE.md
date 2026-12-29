@@ -23,7 +23,7 @@ Use this map to find the code behind each step.
 
 ### Ingestion and edits
 
-1. The collector identifies bot mentions before masking. For group storage it
+1. The collector identifies mentions and replies to the bot before masking. For group storage it
    checks participant restrictions using a per-chat author key derived from
    `author.secret`. Telegram IDs used for links and reply chains stay local.
 2. Nym Small and deterministic rules produce masked text for display to the
@@ -39,9 +39,11 @@ Use this map to find the code behind each step.
 
 ### Questions and follow-ups
 
-1. The reply service resolves the question's subject. It can reuse two delivered
-   exchanges for the same chat, sender and thread for up to 15 minutes. This
-   masked context lives in memory and disappears on restart.
+1. The reply service resolves the question's subject. It can reuse six delivered
+   exchanges for up to 30 minutes. Explicit group replies use the bot message
+   ID within the chat and topic, allowing multiple senders to continue a branch.
+   Implicit follow-ups use the sender and thread. Masked context lives in memory
+   and disappears on restart.
 2. The glossary normalizes the local query before both search branches.
    PostgreSQL keyword matches take priority, and MiniLM adds similar passages.
    Hybrid search still returns keyword results if MiniLM is unavailable.
@@ -53,7 +55,12 @@ Use this map to find the code behind each step.
    references against the current search and compares explicit dates, times,
    schedules and prices with cited evidence. These checks cover specific
    formats and cannot establish the truth of every claim.
-5. The bot resolves links locally and sends the reply. Only successful
+5. [conversation.py](conversation.py) handles ordinary group questions after
+   unsuccessful searches and optional reasoning over supported facts. A separate
+   SubQ call receives masked context without unrelated search hits. The local
+   arithmetic tool accepts a limited set of decimal expressions. Generated
+   conversation is escaped and rendered separately from cited evidence.
+6. The bot resolves links locally and sends the reply. Only successful
    delivery advances the conversation. The [MCP interface](README.md#optional-mcp-server)
    exposes chat retrieval independently of Telegram answer generation.
 

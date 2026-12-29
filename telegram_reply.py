@@ -18,15 +18,16 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, Request, build_opener, urlopen
 from zoneinfo import ZoneInfo
 
+import conversation
 import subq_usage
 from database import psql
-from dialogue import DialogueMemory, Turn, conversation_key, title
+from dialogue import DialogueMemory, Turn, branch_key, conversation_key, replies_to_bot, title
 from evidence import matching_thread, verify
 from history_dates import history_query
 from knowledge import routing
 from local_redactor import clean
 from redaction import RedactionError
-from reply_format import NO_ANSWER, UNAVAILABLE, render_answer
+from reply_format import NO_ANSWER, UNAVAILABLE, message_url, plain, render_answer
 from reply_protocol import (
     AGENT_RULES,
     IncompleteAnswer,
@@ -136,7 +137,11 @@ def question_from(update, chat_id, username, private_enabled):
     if chat["id"] == chat_id and chat["type"] in {"group", "supergroup"}:
         tag = rf"(?<![\w@])@{re.escape(username)}(?!\w)"
         question, count = re.subn(tag, "", text, flags=re.IGNORECASE)
-        if count and question.strip():
+        if (
+            (count or replies_to_bot(message, username))
+            and question.strip()
+            and not text.startswith("/")
+        ):
             return "group", question.strip()
     return None
 
@@ -293,6 +298,9 @@ class TelegramReplies:
         turn = turn or Turn()
         original = cleaned.masked
         question = turn.resolve(original)
+        quoted = None
+        if mode == "group" and turn.quoted_id:
+            quoted = read_message(self.chat_id, str(turn.quoted_id), include_author=True)
         focus = title(question)
         related = set()
         prefix = f"[{update_id}] "
@@ -302,6 +310,46 @@ class TelegramReplies:
         now = datetime.now(ZoneInfo("Europe/Berlin"))
         enabled = getattr(self, "knowledge_enabled", False)
         instructions = answer_instructions(mode, public=enabled) + AGENT_RULES
+        if mode == "group":
+            instructions += conversation.GROUP_RULES
+        dialogue = [{"question": pair.question, "answer": pair.answer} for pair in turn.previous]
+
+        def discuss(facts=None):
+            context = {"question": original, "dialogue": dialogue, "now": now.isoformat()}
+            if quoted and not facts:
+                context["quote"] = quoted["body"][:1200]
+            try:
+                if facts:
+                    context["facts"] = clean("\n".join(facts)[:4000]).masked
+                reply = conversation.respond(self.ask_subq, context, deadline, 5 - attempts)
+                if reply:
+                    return clean(reply).masked.strip()
+            except (OSError, ValueError, RedactionError):
+                if not facts:
+                    return UNAVAILABLE
+            return ""
+
+        def without_sources():
+            if (
+                mode != "group"
+                or public_requested
+                or fixed_period[0]
+                or period[0]
+                or period[1]
+                or attempts >= 5
+                or conversation.HISTORY_REQUEST.search(original)
+            ):
+                return NO_ANSWER
+            reply = discuss()
+            if reply == UNAVAILABLE:
+                return UNAVAILABLE
+            if not plain(reply).strip():
+                return NO_ANSWER
+            turn.remember(original, reply)
+            url = message_url(self.chat_id, self.public_username, turn.quoted_id) if quoted else ""
+            link = f' <a href="{url}">Исходная реплика</a>' if url else ""
+            return f"<p>{plain(reply)}{link}</p>"
+
         # Temporary references are scoped to one answer, including follow-up reads.
         originals: dict[int, int] = {}
         labels: dict[int, int] = {}
@@ -338,7 +386,11 @@ class TelegramReplies:
                             if attempt
                             else ""
                         ),
-                        {"question": question, "mode": mode},
+                        {
+                            "question": question,
+                            "mode": mode,
+                            **({"quote": quoted["body"][:800]} if quoted else {}),
+                        },
                         max(1, min(15, deadline - time.monotonic())),
                         max_tokens=1200,
                     )
@@ -349,6 +401,8 @@ class TelegramReplies:
                         return routing.FAILED
                 except OSError:
                     return routing.FAILED
+            if mode == "group" and (not topics or quoted):
+                chat_allowed = True
             if not chat_allowed and not topics:
                 return routing.MISSING
             public_requested = bool(topics)
@@ -397,6 +451,10 @@ class TelegramReplies:
                 if topics:
                     searches.add(("public", tuple(topics), None))
                 rows, laws = routing.retrieve(local_lookup if chat_allowed else None, topics)
+                if quoted and not steps and not since and not until:
+                    # Include the parent even if the user's question contains no search terms.
+                    rows = [r for r in rows if r["message_id"] != turn.quoted_id] + [quoted]
+                    related.add(turn.quoted_id)
                 if topics and not laws:
                     public_failed = True
                     if not chat_allowed:
@@ -469,9 +527,7 @@ class TelegramReplies:
                 if not chat_allowed:
                     context["searches_left"] = context["reads_left"] = 0
             if turn.previous:
-                context["dialogue"] = [
-                    {"question": pair.question, "answer": pair.answer} for pair in turn.previous
-                ]
+                context["dialogue"] = dialogue
             if fixed_period[0]:
                 context["fixed_period"] = {"since": period[0], "until": period[1]}
             evidence = set()
@@ -489,8 +545,17 @@ class TelegramReplies:
                 context["messages"].append(entry)
                 remaining -= size
                 evidence.add(mid)
-            if len(searches) == 3 and not sources and not reads:
-                return NO_ANSWER
+            if quoted and labels.get(turn.quoted_id) in evidence:
+                context["quoted_message"] = labels[turn.quoted_id]
+            if (
+                not sources
+                and not reads
+                and (
+                    len(searches) == 3
+                    or (mode == "group" and not public_requested and len(searches) >= 2)
+                )
+            ):
+                return without_sources()
             final_only = False
             step_instructions = instructions
             while True:
@@ -555,8 +620,10 @@ class TelegramReplies:
             if kind == "no_answer" or (kind == "answer" and action.get("found") is False):
                 if public_requested:
                     return routing.FAILED if public_failed else routing.MISSING
-                if final_only or len(searches) >= 2:
+                if final_only:
                     return NO_ANSWER
+                if len(searches) >= 2:
+                    return without_sources()
                 retry = action.get("retry_query")
                 if not isinstance(retry, str) or not retry.strip() or len(retry) > 512:
                     retry = " OR ".join(re.findall(r"\w{4,}", topic))[:512]
@@ -589,8 +656,15 @@ class TelegramReplies:
             if public_requested and not any("url" in sources[mid] for mid in cited):
                 note = routing.FAILED if public_failed else routing.MISSING
                 rendered += f"<p>{note}</p>" if mode == "group" else "\n" + note
+            summary = action["summary"]
+            if mode == "group" and not public_requested and action.get("discuss") is True:
+                facts = [summary, *(item["text"] for item in action["items"])]
+                opinion = discuss(facts)
+                if opinion and plain(opinion).strip():
+                    rendered += f"<p>{plain(opinion)}</p>"
+                    summary += " " + opinion
             try:
-                turn.remember(original, clean(action["summary"][:800]).masked)
+                turn.remember(original, clean(summary[:800]).masked)
             except RedactionError:
                 # A failed memory write must not expose unmasked text on a later turn.
                 pass
@@ -681,7 +755,12 @@ class TelegramReplies:
                 done.set()
             return
         key = conversation_key(update["message"]) if "from" in update["message"] else None
-        turn = self.memory.begin(key) if key else Turn()
+        turn = Turn()
+        if key:
+            if mode == "group":
+                turn = self.memory.for_message(update["message"], self.username)
+            else:
+                turn = self.memory.begin(key)
         started = time.monotonic()
         try:
             deadline = queued + 45
@@ -746,7 +825,7 @@ class TelegramReplies:
                                 ]
                             ]
                         }
-                    telegram(self.token, "sendRichMessage", payload)
+                    sent = telegram(self.token, "sendRichMessage", payload)
                 else:
                     if not self.public_username and 'href="https://t.me/c/' in answer:
                         payload["text"] += "\n\n<i>Первоисточники доступны участникам группы.</i>"
@@ -761,7 +840,13 @@ class TelegramReplies:
                         }
                     telegram(self.token, "sendMessage", payload)
                 if key and not failed and question != "/ping":
-                    self.memory.commit(key, turn)
+                    mid = (
+                        sent.get("message_id")
+                        if mode == "group" and isinstance(sent, dict)
+                        else None
+                    )
+                    branch = branch_key(message, mid) if type(mid) is int and mid > 0 else None
+                    self.memory.commit(key, turn, branch)
         except (OSError, ValueError, KeyError) as error:
             failed = True
             # Delivery may already have succeeded if the connection dropped after sending.

@@ -74,19 +74,32 @@ Telegram and MCP use PostgreSQL keyword retrieval and local MiniLM vectors. Only
 
 ### Follow-up questions
 
-The answer service keeps up to two successfully delivered exchanges per
-Telegram chat, sender and message thread. Each expires after 15 minutes.
-The in-process cache holds at most 512 conversations and resets on restart.
-It stores masked questions and re-masked summaries, without tool transcripts
-or rendered source links. Delivery failures do not advance the conversation.
+In the configured group, mention the bot to start a conversation. Reply to
+a bot message to continue without another mention. Anyone in the same topic
+can reply to a particular bot answer and continue that branch. Mentioning the
+bot in a reply to another participant uses the searchable local copy of that
+message when available. The bot ignores raw Telegram quotes. Mentions and
+direct replies to the bot are excluded from indexing.
 
-Short Russian follow-ups can reuse the subject of the last exchange. For
-a quoted title, the first follow-up search uses the title alone so other
-query words do not suppress a direct keyword match. A
-standalone question or a new quoted title starts a fresh topic. This is a
-heuristic. Repeat the subject explicitly if a follow-up is ambiguous.
-SubQ receives the recent masked exchanges for recognized follow-ups. The
-agent searches again and only accepts citations from the current retrieval.
+The bot searches again on each turn. It links supported answers to the
+retrieved messages. For ordinary questions with no useful evidence, it can
+chat, ask a clarifying question or reconsider earlier assumptions. It can
+also add a separate inference after a sourced answer. Conversation uses
+masked dialogue and optionally a searchable parent or checked summary.
+It has no web access. The model can request up to eight local decimal
+calculations using parentheses and the four basic arithmetic operations.
+The model still chooses the formulas and interprets results. Conversation
+and calculations share the five-call SubQ limit and 45-second deadline.
+They can increase actual usage. Private answers, explicit history lookups
+and official-source misses retain their source requirements.
+
+Memory holds six delivered exchanges per branch, each expiring after 30
+minutes. Up to 512 sender/thread and message keys share the in-process
+cache. It stores masked questions and re-masked summaries. Restarting or
+clearing the cache loses this context. A reply to an expired message starts
+without prior dialogue. Without an explicit reply, short Russian follow-ups
+can reuse the sender's previous subject in the same chat and thread.
+Delivery failures do not advance the conversation.
 
 ### Optional German law and agency search
 
@@ -103,7 +116,7 @@ Sections last checked more than 31 days ago are excluded.
 
 After a successful import set `KNOWLEDGE_ENABLED=1` or `VPS_KNOWLEDGE_ENABLED=1`
 and recreate the bot. This adds a SubQ routing call to each Telegram question.
-SubQ sees the masked question with its resolved subject. Python reconstructs
+SubQ sees the masked question with its resolved subject and any available masked parent excerpt. Python reconstructs
 a German topic from a fixed menu. No question text or messages go to Voyage.
 The answer call can see both public excerpts and masked chat evidence when
 authorized. The optional MCP server continues to search local chat history.
@@ -120,7 +133,7 @@ docker compose exec bot python usage_report.py
 
 ## Architecture
 
-The collector routes bot mentions before masking. Compose runs local Nym Small
+The collector routes mentions and replies to the bot before masking. Compose runs local Nym Small
 and v2 rules over a shared Unix socket in a container with networking disabled.
 Telegram questions use marker-free text for local search and masked text for
 SubQ. MiniLM runs in another network-disabled container. The embedding worker
@@ -186,7 +199,7 @@ resolve every topic change or validate all ways of writing numbers.
 ## Telegram onboarding
 
 The collector registers six commands for private chats and removes its previous
-group command list at startup. In the group, mention the bot in a question.
+group command list at startup. In the group, mention the bot or reply to its message.
 Slash commands are ignored. In private, `/start` and `/help` show a short example
 and a settings button. Use `https://t.me/<bot_username>?start=privacy` for direct
 access to settings. The collector never posts a launch announcement automatically.
@@ -417,6 +430,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full module map, data flows, mode
 | `semantic_search.py`, `minilm.py`, `history_dates.py`, `glossary/` | Local chat retrieval, query normalization and Russian date parsing in Europe/Berlin |
 | `knowledge/`, `embeddings.py` | Public document retrieval and Voyage requests |
 | `telegram_reply.py`, `reply_protocol.py`, `reply_format.py` | Answer workflow, model output validation and Telegram rendering |
+| `dialogue.py`, `conversation.py` | Reply branches, group conversation and local arithmetic |
 | `embedding_usage.py`, `subq_usage.py`, `budget_alerts.py` | Spending limits, reservations and warnings |
 
 ## VPS deployment

@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 
 import withdrawals
 from database import psql
+from dialogue import replies_to_bot
 from local_redactor import clean
 from nym_small import MODEL_REVISION
 from redaction import RULE_REVISION, RedactionError
@@ -44,7 +45,11 @@ def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None):
         return
     body = message.get("text") or message.get("caption")
     # Route mentions before redaction removes the bot handle. Never index a question.
-    if username and re.search(rf"(?<![\w@])@{re.escape(username)}(?!\w)", body or "", re.I):
+    if (
+        replies_to_bot(message, username)
+        or username
+        and re.search(rf"(?<![\w@])@{re.escape(username)}(?!\w)", body or "", re.I)
+    ):
         body = ""
     if not body or not body.strip():
         if "edited_message" not in update:
@@ -243,7 +248,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
             if replies is not None and "message" in update:
                 print(f"Telegram received update {update['update_id']}", flush=True)
             try:
-                username = replies.username if replies else ""
+                username = menu.username
                 message = update.get("message", {})
                 if menu.handle(update, change, cutoffs):
                     offset = update["update_id"] + 1

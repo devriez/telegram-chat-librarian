@@ -6,7 +6,8 @@ from dataclasses import dataclass
 from threading import Lock, Timer
 
 Key = tuple[int, int, int]
-TTL = 900
+TTL = 1800
+WINDOW = 6
 CAPACITY = 512
 TITLE = re.compile(r'«([^«»\n]{1,80})»|"([^"\n]{1,80})"')
 FOLLOW_UP = re.compile(
@@ -15,6 +16,24 @@ FOLLOW_UP = re.compile(
     r"|\b(?:это|этого|этой|этом|туда|там|оттуда|его|её|ее|их|него|неё|них|ним|ней|они)\b",
     re.I,
 )
+
+
+def replies_to_bot(message: dict, username: str) -> bool:
+    parent = message.get("reply_to_message") or {}
+    sender = parent.get("from") or {}
+    return bool(
+        username
+        and sender.get("is_bot")
+        and sender.get("username", "").casefold() == username.casefold()
+        and parent.get("chat", {}).get("id", message["chat"]["id"]) == message["chat"]["id"]
+    )
+
+
+def branch_key(message: dict, message_id: int) -> Key:
+    # Negative IDs cannot collide with Telegram user IDs. Ordinary reply
+    # chains can change message_thread_id, forum topics must stay isolated.
+    topic = message.get("message_thread_id") if message.get("is_topic_message") else 0
+    return (message["chat"]["id"], -message_id, topic or 0)
 
 
 def conversation_key(message: dict) -> Key:
@@ -38,9 +57,14 @@ class Turn:
     previous: tuple[Exchange, ...] = ()
     pending: Exchange | None = None
 
+    branch: Key | None = None
+    quoted_id: int | None = None
+
     def resolve(self, question: str) -> str:
         # Explicit titles and standalone questions start a new topic.
-        if not self.previous or TITLE.search(question) or not FOLLOW_UP.search(question):
+        if not self.previous or (
+            not self.branch and (TITLE.search(question) or not FOLLOW_UP.search(question))
+        ):
             self.previous = ()
             return question
         subject = self.previous[-1].subject
@@ -75,14 +99,30 @@ class DialogueMemory:
             now = time.monotonic()
             return Turn(tuple(x for end, x in self._data.get(key, []) if end > now))
 
-    def commit(self, key: Key, turn: Turn) -> None:
+    def for_message(self, message: dict, username: str) -> Turn:
+        parent = message.get("reply_to_message") or {}
+        mid = parent.get("message_id")
+        if type(mid) is not int or mid <= 0 or parent.get("forum_topic_created"):
+            return self.begin(conversation_key(message))
+        if replies_to_bot(message, username):
+            key = branch_key(message, mid)
+            turn = self.begin(key)
+            turn.branch = key
+            return turn
+        # Only the local, searchable copy may be used, never a raw Telegram quote.
+        return Turn(quoted_id=mid)
+
+    def commit(self, key: Key, turn: Turn, branch: Key | None = None) -> None:
         with self._lock:
             now = time.monotonic()
-            old = self._data.pop(key, [])
+            old = self._data.get(turn.branch or key, [])
+            self._data.pop(key, None)
             if turn.pending:
                 keep = [(end, x) for end, x in old if end > now and x in turn.previous]
-                self._data[key] = keep[-1:] + [(now + TTL, turn.pending)]
-                if len(self._data) > CAPACITY:
+                self._data[key] = keep[-(WINDOW - 1) :] + [(now + TTL, turn.pending)]
+                if branch:
+                    self._data[branch] = self._data[key]
+                while len(self._data) > CAPACITY:
                     del self._data[next(iter(self._data))]
                 if self._timer is None:
                     self._schedule(TTL)

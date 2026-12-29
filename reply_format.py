@@ -7,6 +7,20 @@ UNAVAILABLE = "Сейчас не удалось проверить истори�
 NO_ANSWER = "В истории группы ответа не нашлось."
 
 
+def plain(text):
+    # Links are rendered below from retrieved message IDs.
+    return html.escape(re.sub(r"(?i)(?:\b(?:https?://|tg:|www\.|t\.me/)|(?<!\w)@)\S+", "", text))
+
+
+def message_url(chat_id: int, public_username: str, message_id: int) -> str:
+    if message_id > 0:
+        if public_username:
+            return f"https://t.me/{public_username}/{message_id}"
+        if str(chat_id).startswith("-100"):
+            return f"https://t.me/c/{str(chat_id)[4:]}/{message_id}"
+    return ""
+
+
 def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=None, official=None):
     if answer.get("found") is False:
         return NO_ANSWER
@@ -18,12 +32,6 @@ def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=N
         summary = " ".join(summary.split())
         if len(summary) > 280:
             summary = summary[:279].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
-
-    def plain(text):
-        # Links are rendered below from retrieved message IDs.
-        return html.escape(
-            re.sub(r"(?i)(?:\b(?:https?://|tg:|www\.|t\.me/)|(?<!\w)@)\S+", "", text)
-        )
 
     authors = authors or {}
 
@@ -38,13 +46,8 @@ def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=N
                 url = html.escape(law["url"], quote=True)
                 result.append(f'<a href="{url}">{caption}</a>')
                 continue
-            if message_id < 1:
-                continue
-            if public_username:
-                url = f"https://t.me/{public_username}/{message_id}"
-            elif str(chat_id).startswith("-100"):
-                url = f"https://t.me/c/{str(chat_id)[4:]}/{message_id}"
-            else:
+            url = message_url(chat_id, public_username, message_id)
+            if not url:
                 continue
             caption = "Источник" if not result else f"Источник {len(result) + 1}"
             if mode == "group":
