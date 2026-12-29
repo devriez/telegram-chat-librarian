@@ -66,6 +66,10 @@ class DialogueMemory:
         self._lock = Lock()
         self._timer: Timer | None = None
 
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
     def begin(self, key: Key) -> Turn:
         with self._lock:
             now = time.monotonic()

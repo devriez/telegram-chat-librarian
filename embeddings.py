@@ -66,9 +66,9 @@ def embed(inputs, *, input_type):
             _pending.pop(key, None)
 
 
-def request_vectors(inputs, input_type):
+def request_vectors(inputs, input_type, *, model=MODEL):
     payload = {
-        "model": MODEL,
+        "model": model,
         "input": inputs,
         "input_type": input_type,
         "output_dimension": DIMENSIONS,

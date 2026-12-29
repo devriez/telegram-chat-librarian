@@ -60,14 +60,15 @@ Wait for the collector to report the intended group ID. Post a fact in the group
 | `TELEGRAM_TEST_CHAT_ID` | Negative numeric ID of the group to collect and search | Required |
 | `TELEGRAM_COLLECTOR_TOKEN` | Telegram bot token for polling and delivery | Required |
 | `TELEGRAM_ALLOW_TEST_GROUP_IN_PRIVATE` | Allow direct questions about group history | `0` |
-| `VOYAGE_API_KEY` | Voyage document and query embeddings | Legacy synthetic CLI only |
+| `KNOWLEDGE_ENABLED` | Route Telegram questions to chat, official sources or both | `0` |
+| `VOYAGE_API_KEY` | Voyage 4 Large law indexing and topic lookup | Required for public search |
 | `VOYAGE_RPM` | Shared Voyage requests per minute | `3` |
 | `VOYAGE_TOKEN_LIMIT` | Cumulative local token allowance | `10000000` |
 | `SUBQ_API_KEY` | SubQ answer generation | Required for replies |
 | `SUBQ_REASONING_EFFORT` | One of `low`, `high`, `max` | `low` |
 | `SUBQ_BUDGET_USD` | Cumulative local spending allowance in USD | `13` |
 
-**Private access is off by default.** When enabled, anyone who can message the bot can ask about the group. The bot does not verify group membership. For a non-public group, the bot can create a join-request link if it has invite permissions.
+**Private access is off by default.** With private access enabled in chat-only mode, anyone who can message the bot can ask about the group. With knowledge routing enabled, accepted private requests can search only public laws and official guidance. The bot does not verify group membership. For a non-public group, the bot can create a join-request link if it has invite permissions.
 
 Telegram and MCP use PostgreSQL keyword retrieval and local MiniLM vectors. Only use the Voyage CLI tools with invented data. External SubQ receives masked questions and retrieved excerpts. Automatic masking can miss personal data. Use synthetic data only. Protect database backups, logs, credentials and the local data directory.
 
@@ -87,6 +88,26 @@ heuristic. Repeat the subject explicitly if a follow-up is ambiguous.
 SubQ receives the recent masked exchanges for recognized follow-ups. The
 agent searches again and only accepts citations from the current retrieval.
 
+### Optional German law and agency search
+
+The index covers 86 federal law sections and seven approved guidance pages from
+ELSTER, BMF, Bundesagentur für Arbeit and Deutsche Rentenversicherung. SubQ
+receives the document type in each result. The public topic menu has 70 entries.
+Apply migration 09, rebuild the bot image and make sure the database is running.
+Set a Voyage key, token allowance and RPM limit. Import explicitly with
+`docker compose run --rm --no-deps -T bot python -m knowledge.sync`.
+Use the appropriate Compose file and environment for the target installation.
+The command makes paid API requests for new or changed passages. Review
+unavailable sections and repeat the sync periodically. No timer is installed.
+Sections last checked more than 31 days ago are excluded.
+
+After a successful import set `KNOWLEDGE_ENABLED=1` or `VPS_KNOWLEDGE_ENABLED=1`
+and recreate the bot. This adds a SubQ routing call to each Telegram question.
+SubQ sees the masked question with its resolved subject. Python reconstructs
+a German topic from a fixed menu. No question text or messages go to Voyage.
+The answer call can see both public excerpts and masked chat evidence when
+authorized. The optional MCP server continues to search local chat history.
+
 ### Storage and usage
 
 The PostgreSQL volume holds messages and vectors. The `.bot-data/` directory holds SQLite usage counters, cached invite links and the generated 32-byte `author.secret`. Protect this key separately from the database. Losing it breaks author matching for earlier messages. Keep both when moving the bot. Deleting the counters loses the local spending history. A zero allowance blocks new requests to that provider.
@@ -105,6 +126,19 @@ Telegram questions use marker-free text for local search and masked text for
 SubQ. MiniLM runs in another network-disabled container. The embedding worker
 indexes only authorized cleaned text or explicit synthetic fixtures. A model
 outage leaves keyword search available and triggers background retries.
+The local glossary rewrites cleaned
+chat searches before both retrieval branches. The seed works without
+an API key. Group additions require migration 08.
+
+The optional scheduled job starts with the collector when `GLOSSARY_AUTO=1`
+(`VPS_GLOSSARY_AUTO=1` on the VPS). Leave it off until processing is authorized.
+It checks daily for the first successful batch of each UTC month. The default
+monthly cap is USD 0.10 within the global SubQ budget. Thresholds are in
+[.env.example](.env.example). Inside the bot container, `python -m glossary.update`
+forces a batch, including a possible paid call, even when scheduling is off.
+Inspect version numbers using `SELECT chat_id, version, active, created_at FROM glossary_versions`.
+Use `python -m glossary.update --rollback VERSION` for the configured group
+or pass 0 for the seed. Rollback does not contact SubQ.
 
 ```mermaid
 flowchart TD
@@ -114,6 +148,10 @@ flowchart TD
     Collector -->|Clean question| Agent["Answer service"]
     MCP["MCP client"] --> Search["History search"]
     Agent --> Search
+    Agent -->|Validated topic numbers| Public["Federal law and guidance"]
+    Public <-->|Fixed German phrases or public sections| Voyage["Voyage 4 Large"]
+    Public <-->|Separate public tables| DB
+    Public -->|Evidence| Agent
     Search <-->|Local socket| MiniLM
     Worker["Index worker"] <-->|Local socket| MiniLM
     Worker <-->|Clean passages and vectors| DB
@@ -124,11 +162,11 @@ flowchart TD
 ```
 
 On upgrade, stop old collectors and Voyage workers before applying migrations
-in order. The collector runs migrations 04, 06 and 07 at startup, plus 05 for
+in order. The collector runs migrations 04, 06, 07, 08 and 09 at startup, plus 05 for
 replies. Migration 06 rebuilds the full-text index and can lock the table.
 Earlier rows remain in the database with status `legacy`, including existing
 fixtures. They are hidden until separately reprocessed. Only fresh fixtures
-are marked `fixture`. No historical backfill or deletion tracking runs.
+are marked `fixture`. Automatic backfill and native Telegram deletion tracking are disabled.
 
 New writes use a per-chat HMAC author key. Telegram IDs needed for links and
 reply relationships stay local. An edit first hides the previous version and
@@ -144,6 +182,165 @@ amounts against the cited messages for each claim. Date-filtered searches
 can also cite the local posting date. Unsupported values trigger a correction
 within the shared retry budget. These checks cannot prove semantic accuracy,
 resolve every topic change or validate all ways of writing numbers.
+
+## Telegram onboarding
+
+The collector registers six commands for private chats and removes its previous
+group command list at startup. In the group, mention the bot in a question.
+Slash commands are ignored. In private, `/start` and `/help` show a short example
+and a settings button. Use `https://t.me/<bot_username>?start=privacy` for direct
+access to settings. The collector never posts a launch announcement automatically.
+
+Inline buttons use callback queries. The collector acknowledges clicks and edits
+the existing message when possible. A confirmation is tied to a single user,
+action and previous state. Cancel, opening another menu, a restart or ten minutes
+of inactivity invalidates the pending button. Open `/privacy` to start again.
+Menu interactions bypass indexing and model calls. If registration fails, check
+the collector log and use the slash commands directly.
+
+## Participant privacy
+
+Send commands in a private chat with the bot, even when private history answers
+are disabled. They apply to the authenticated sender in the one configured group.
+
+| Command | Effect |
+| --- | --- |
+| `/privacy` | Show the current mode, any exclusion boundary in UTC, processing details and controls. |
+| `/delete_my_messages` | Delete prior indexed history and keep the current mode. |
+| `/optout` | Delete prior history and stop indexing messages and answering that participant's questions. |
+| `/optin` | Resume for new messages and questions only. |
+
+Changes require a signed confirmation within ten minutes using an inline button. The command binds
+the sender, group, action and previous ledger state. A forwarded command cannot
+confirm a change. While paused, privacy commands still work. Calling `/optin`
+while already enabled leaves the current cutoff untouched.
+
+The cutoff includes the Telegram confirmation second. On resumption the cutoff
+advances to the opt-in confirmation time. This permanently excludes earlier
+messages, including those sent during the pause. Edits use original send time.
+The archive paths apply the same check before inference and before committing.
+The existing default for an account without a ledger entry is enabled.
+Deploy the collector and both archive writers together. Existing signed numeric
+cutoffs remain valid. New paused records also carry the processing mode.
+
+The single collector writes a signed per-group ledger under
+`.bot-data/withdrawals/` before deleting the matching HMAC-keyed rows. PostgreSQL
+cascades delete legacy vectors and MiniLM passages. Migration 08 invalidates
+per-message scans and affected spellings across active and rollback versions.
+The bot clears its short-lived dialogue memory for all conversations because
+summaries may cite other participants. Pending replies from the previous
+generation are suppressed. Telegram originals, already delivered answers,
+unattributed legacy rows, independent quotations in other messages, raw exports,
+backups and data already sent to external services are outside this operation.
+
+Start the collector once to provision the signed ledger before importing.
+Use the same local filesystem, group ID, `author.secret` and `withdrawals/`
+directory for all writers. Set `ARCHIVE_MODELS` to that data root. Both import
+paths fail closed on a missing or invalid ledger and recheck before commit.
+Keep the archive `withdrawals` service running while retaining a staging
+database. It checks every ten seconds even after indexing finishes. The worker
+also reconciles on restart and records excluded rows separately from empty ones.
+A disconnected staging copy retains records until synchronization.
+
+Protect the latest ledger independently of database snapshots. Preserve the
+key separately. Before restoring, stop readers and writers, restore the latest
+ledger and matching key first, then restore the database. Start the collector
+to replay deletions before serving. For the archive run
+`archive_compose run --rm --no-deps worker sync --chat-id "$ARCHIVE_CHAT_ID"`
+with its database running before enabling any access. Never roll the ledger
+back with an older backup. A valid older signature cannot detect rollback.
+
+## Local archive import
+
+Run from the repository root with the development dependencies installed.
+Keep exports and selection files private and outside version control.
+
+```sh
+python -m scripts.import_archive /private/ChatExport_example
+python -m scripts.import_archive /private/result.json --chat-id -1001234567890
+```
+
+The default is an offline inventory. A directory means Russian Telegram Desktop HTML
+with consecutive pages starting at `messages.html`. This is preview only because
+display names cannot identify authors reliably. HTML dates use the displayed calendar
+day. JSON dates use UTC. Reply counts cover non-forwarded text and captions. Service
+records, missing targets and links to other original texts are counted separately.
+A service record is not proof of topic membership. With the optional local
+`tokenizers` dependency, add `--tokenizer-json .bot-data/minilm/tokenizer.json` to
+estimate 128-token windows with a 24-token overlap before redaction. No vectors are built.
+
+For staging, use a single group JSON export and an independently approved selection
+file such as `{"chat_id":-1001234567890,"sha256":"<digest from inventory>","message_ids":[12,15]}`.
+The digest binds the selection to these exact bytes. It does not establish consent.
+Only include approved user texts, excluding bot questions, quotes without permission
+and withdrawn material. The importer excludes known forwards, channel senders,
+missing senders, via-bot entries and explicit cross-peer replies. Duplicate message
+IDs abort the run. Only explicit topic IDs are retained.
+
+```sh
+python -m scripts.import_archive /private/result.json --chat-id -1001234567890 --selection /private/selection.json
+```
+
+Review the selection count before adding `--apply`. Use a disposable staging database
+with the current migrations, `CHAT_BOT_DB_HOST`, `CHAT_BOT_DB_PASSWORD`, the collector's
+existing `.bot-data/author.secret` and the local Nym runtime or its socket.
+Only masked text, search text, keyed author digests and message metadata reach PostgreSQL.
+The source must be disabled and unindexed. New sources start disabled. Inference
+finishes before the transaction. Replays preserve live rows and only update earlier
+archive revisions with matching authors and timestamps. Staging is additive. A smaller
+selection or a removed caption will not purge previous rows. Use a fresh staging database
+for a changed scope. Keep search disabled until withdrawal and deletion handling is verified.
+No import command enables search, calls a paid API or starts embedding jobs.
+
+### Background import with MiniLM
+
+Use [compose.archive.yaml](compose.archive.yaml) for a separate, persistent staging
+database. This is an alternative to the one-shot `--apply` command. Start with an
+empty database. No live bot, public API credentials, published ports or external
+runtime network are needed. Build the image before going offline.
+
+After approval for the selected messages and bulk embedding, set these variables
+in the shell or a protected, ignored environment file.
+
+| Variable | Meaning |
+| --- | --- |
+| `ARCHIVE_CHAT_ID` | Expected negative Bot API chat ID |
+| `ARCHIVE_DB_PASSWORD` | Independent password for the staging database |
+| `ARCHIVE_DIR` | Private directory containing just `result.json` and `selection.json` (default `.vps-data/archive`) |
+| `ARCHIVE_MODELS` | Directory with pinned `nym-small/`, `minilm/` and existing 32-byte `author.secret` (default `.vps-data`) |
+| `ARCHIVE_CPUS`, `ARCHIVE_MEMORY` | Combined worker and model limits (0.5 CPU and 2 GiB) |
+| `ARCHIVE_BATCH`, `ARCHIVE_DELAY` | Messages per transaction (1–64, default 8), seconds between batches (0–3600, default 1) |
+
+Verify the paths and the selection with the preview command above before starting.
+Keep the input immutable until completion. The export is parsed into memory at
+startup. Inference is sequential with one instance of each model. PostgreSQL has
+its own 0.25 CPU and 512 MiB limits. Allow for other services and Docker overhead.
+
+```sh
+# Run from the repository root with the variables exported
+archive_compose() { docker compose -f compose.archive.yaml --profile import "$@"; }
+archive_compose up -d --build
+archive_compose logs -f --tail 10 worker
+# Query the last committed checkpoint even if the worker has exited
+archive_compose run --rm --no-deps worker status --chat-id "$ARCHIVE_CHAT_ID"
+# Pause, then resume with the same input and persistent database
+archive_compose stop worker
+archive_compose up -d worker
+```
+
+The status includes processed messages, messages indexed, empty redactions,
+passage count, percentage and checkpoint time. Worker logs also estimate remaining
+seconds from the current run's throughput about every 30 seconds at batch boundaries.
+Cold model startup can skew initial estimates. A PostgreSQL session lock prevents
+concurrent workers for the same group. Only the disabled source is writable.
+Messages, all passage vectors and the cursor commit together. Stopping during
+inference discards that batch. A restart rereads the file and skips committed rows.
+Docker retries failures up to three times. After a host reboot run `up -d worker`
+again. Never remove the database volume to pause a job.
+
+A changed file, selected ID set, author key or model pipeline requires a new
+staging database. Stop the worker before changing permissions or input. This job
+does not publish the index or synchronize live edits.
 
 ## Development
 

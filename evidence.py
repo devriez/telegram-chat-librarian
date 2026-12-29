@@ -17,12 +17,12 @@ WEEKLY = re.compile(
     r"(понедельник|вторник|сред|четверг|пятниц|суббот|воскресень)(?:ам|ям|у|е)?\b"
 )
 PRICE = re.compile(
-    r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(евро|eur|€|цент(?:а|ов)?|руб(?:ль|ля|лей)?|₽|доллар(?:а|ов)?|usd|\$)(?!\w)"
+    r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(евро|euro|eur|€|цент(?:а|ов)?|руб(?:ль|ля|лей)?|₽|доллар(?:а|ов)?|usd|\$)(?!\w)"
 )
 
 
 def currency(unit: str) -> str:
-    if unit in ("евро", "eur", "€"):
+    if unit in ("евро", "euro", "eur", "€"):
         return "EUR"
     if unit.startswith(("руб", "₽")):
         return "RUB"
@@ -33,6 +33,7 @@ def currency(unit: str) -> str:
 
 def facts(text: str) -> set[tuple]:
     text = text.casefold()
+    text = re.sub(r"(?<=\d)[ \u00a0\u202f](?=\d{3}\s*(?:евро|euro|eur|€))", "", text)
     result = set()
     for day in WEEKLY.findall(text):
         result.add(("weekly", day))
@@ -44,6 +45,12 @@ def facts(text: str) -> set[tuple]:
     text = PRICE.sub(" ", text)
     for year, month, day in ISO_DATE.findall(text):
         result.add(("date", int(day), int(month), year))
+    german = (
+        "januar februar märz april mai juni juli august september oktober november dezember".split()
+    )
+    for day, month, year in re.findall(r"(?<!\d)(\d{1,2})\.\s+([a-zä]+)\s+(\d{4})\b", text):
+        if month in german:
+            result.add(("date", int(day), german.index(month) + 1, year))
     for day, month, year in DATE.findall(text) + NUMERIC_DATE.findall(text):
         number = MONTHS.index(month) + 1 if month in MONTHS else int(month)
         result.add(("date", int(day), number, year))

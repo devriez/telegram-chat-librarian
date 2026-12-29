@@ -1,0 +1,10 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements-redaction.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-redaction.txt
+COPY requirements.txt ./
+RUN python -m pip install --no-cache-dir -r requirements.txt
+COPY *.py ./
+COPY scripts/ scripts/
+COPY db/migrations/ db/migrations/
+ENTRYPOINT ["python", "-u", "-m", "scripts.archive_worker"]

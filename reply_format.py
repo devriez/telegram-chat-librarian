@@ -7,7 +7,7 @@ UNAVAILABLE = "Сейчас не удалось проверить истори�
 NO_ANSWER = "В истории группы ответа не нашлось."
 
 
-def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=None):
+def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=None, official=None):
     if answer.get("found") is False:
         return NO_ANSWER
     summary = answer["summary"].strip()
@@ -31,6 +31,14 @@ def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=N
         result = []
         for message_id in dict.fromkeys(ids):
             if type(message_id) is not int or message_id not in evidence:
+                continue
+            if official and message_id in official:
+                law = official[message_id]
+                caption = plain(law["title"][:150])
+                url = html.escape(law["url"], quote=True)
+                result.append(f'<a href="{url}">{caption}</a>')
+                continue
+            if message_id < 1:
                 continue
             if public_username:
                 url = f"https://t.me/{public_username}/{message_id}"
@@ -101,7 +109,12 @@ def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=N
         remaining_ids = [message_id for message_id in summary_ids if message_id not in shown_ids]
         citations = links(remaining_ids)
         if citations and not lines:
-            lines.append(f"<li>Как {citations}, {plain(summary[:1].lower() + summary[1:])}</li>")
+            if any(mid < 0 for mid in remaining_ids):
+                lines.append(f"<li>{citations}</li>")
+            else:
+                lines.append(
+                    f"<li>Как {citations}, {plain(summary[:1].lower() + summary[1:])}</li>"
+                )
         elif citations:
             lines.append(f"<li>Об этом также {citations}</li>")
         heading = f"<b>{plain(summary)}</b>"

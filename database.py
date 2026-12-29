@@ -9,6 +9,20 @@ from settings import ROOT
 _connections = local()
 
 
+def connect():
+    import psycopg
+
+    return psycopg.connect(
+        host=os.environ["CHAT_BOT_DB_HOST"],
+        dbname="chat_bot",
+        user="chat_bot",
+        password=os.environ["CHAT_BOT_DB_PASSWORD"],
+        autocommit=True,
+        connect_timeout=5,
+        options="-c statement_timeout=20000",
+    )
+
+
 def psql(sql):
     """Return one scalar as text, matching psql -Atq for our CLI and JSON queries."""
     if not os.environ.get("CHAT_BOT_DB_HOST"):
@@ -42,15 +56,7 @@ def psql(sql):
     connection = getattr(_connections, "db", None)
     try:
         if connection is None or connection.closed:
-            connection = psycopg.connect(
-                host=os.environ["CHAT_BOT_DB_HOST"],
-                dbname="chat_bot",
-                user="chat_bot",
-                password=os.environ["CHAT_BOT_DB_PASSWORD"],
-                autocommit=True,
-                connect_timeout=5,
-                options="-c statement_timeout=20000",
-            )
+            connection = connect()
             _connections.db = connection
         with connection.execute(sql) as cursor:
             if cursor.description is None:

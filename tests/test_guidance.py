@@ -1,0 +1,64 @@
+"""Offline checks for approved sources, routing, evidence and links."""
+
+from unittest import TestCase
+from unittest.mock import patch
+
+import knowledge
+from evidence import facts
+from knowledge.sync import SIGNATURES, extract
+from knowledge.topics import GUIDE_HINTS, topic
+from redaction import CleanText
+from telegram_reply import TelegramReplies
+
+
+class GuideTests(TestCase):
+    def test_scoped_agency_content(self):
+        self.assertEqual(len(knowledge.SOURCES), 93)
+        self.assertEqual(set(SIGNATURES), knowledge.GUIDES.keys())
+        for code, label in SIGNATURES.items():
+            body = label + " " + ("Substantive information. " * 12)
+            html = f"<main><nav>Menu</nav><div id='content'><div class='article-text'>Index<h2>FAQ</h2>{body}<script>ignore</script></div></div></main>"
+            text = extract(('<meta charset="utf-8">' + html).encode(), code)
+            self.assertIn(label, text)
+            self.assertNotIn("Menu", text)
+            self.assertNotIn("ignore", text)
+            if code == "bmf":
+                self.assertNotIn("Index", text)
+            with self.assertRaises(ValueError):
+                extract(b"<main>Maintenance</main>", code)
+
+    def test_topic_and_source_mapping(self):
+        self.assertEqual({code for code, _ in GUIDE_HINTS.values()}, knowledge.GUIDES.keys())
+        for i in GUIDE_HINTS:
+            self.assertTrue(topic([i]))
+        with self.assertRaises(ValueError):
+            topic([True])
+        self.assertEqual(facts("1. Januar 2025, 300 Euro"), facts("1 января 2025, 300 евро"))
+        self.assertNotEqual(facts("300 Euro"), facts("30 евро"))
+
+    def test_private_guidance_retries_bad_plan(self):
+        title, url = knowledge.SOURCES["drv"]
+        row = dict(code="drv", title=title, url=url, checked_at="2026-12-28", body="Clearingstelle")
+        agent = object.__new__(TelegramReplies)
+        agent.chat_id, agent.username, agent.public_username = -1005, "bot", ""
+        agent.knowledge_enabled = True
+        with (
+            patch("telegram_reply.clean", side_effect=lambda x: CleanText(x, x)),
+            patch.object(
+                agent,
+                "ask_subq",
+                side_effect=[
+                    ({"chat": False, "topics": ["private"]}, 1),
+                    ({"chat": True, "topics": [68]}, 1),
+                    (dict(found=True, summary="Clearingstelle", ids=[1], items=[]), 1),
+                ],
+            ) as ask,
+            patch("knowledge.request_vectors", return_value=[[0.0]]) as api,
+            patch("knowledge.rank", return_value=[[row]]),
+            patch("telegram_reply.search") as chat,
+        ):
+            answer = agent.answer("private", "Какая форма у DRV?")
+            api.assert_called_once_with([topic([68])], "query", model=knowledge.MODEL)
+            self.assertEqual(ask.call_args.args[1]["messages"][0]["kind"], "guidance")
+            chat.assert_not_called()
+            self.assertIn(url, answer)

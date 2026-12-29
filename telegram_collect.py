@@ -1,7 +1,6 @@
 """Receive new messages and edits from one Telegram test group."""
 
 import argparse
-import hmac
 import json
 import os
 import re
@@ -11,16 +10,20 @@ from threading import Thread
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+import withdrawals
 from database import psql
 from local_redactor import clean
 from nym_small import MODEL_REVISION
 from redaction import RULE_REVISION, RedactionError
 from settings import DATA_DIR, ROOT, group_id, setting
+from withdrawals import author_digest
 
 
 def author_secret() -> bytes:
     DATA_DIR.mkdir(mode=0o700, exist_ok=True)
     path = DATA_DIR / "author.secret"
+    if not path.exists() and any((DATA_DIR / "withdrawals").glob("*.json")):
+        raise SystemExit("Restore the existing author secret before starting")
     try:
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
@@ -34,7 +37,7 @@ def author_secret() -> bytes:
     return key
 
 
-def store_message(update, chat_id, secret: bytes, *, username=""):
+def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None):
     message = update.get("edited_message") or update.get("message") or {}
     chat = message.get("chat", {})
     if chat.get("id") != chat_id or chat.get("type") not in {"group", "supergroup"}:
@@ -51,7 +54,9 @@ def store_message(update, chat_id, secret: bytes, *, username=""):
     author = sender.get("id")
     author_key = None
     if author is not None:
-        author_key = hmac.digest(secret, f"{chat_id}:{author}".encode(), "sha256").hex()
+        author_key = author_digest(secret, chat_id, author)
+        if cutoffs and not withdrawals.permits(cutoffs, author_key, message["date"]):
+            return
     row = {
         "chat_id": chat_id,
         "message_id": message["message_id"],
@@ -137,7 +142,12 @@ def collect(chat_id, *, answer=False, embeddings=False):
     psql((ROOT / "db/migrations/04-telegram-ingestion.sql").read_text())
     psql((ROOT / "db/migrations/06-redaction.sql").read_text())
     psql((ROOT / "db/migrations/07-minilm.sql").read_text())
+    psql((ROOT / "db/migrations/08-glossary.sql").read_text())
+    psql((ROOT / "db/migrations/09-knowledge.sql").read_text())
     secret = author_secret()
+    with withdrawals.ledger(DATA_DIR, chat_id, secret, initialize=True) as cutoffs:
+        if cutoffs:
+            psql(withdrawals.purge_sql(chat_id, cutoffs))
     replies = None
     if answer:
         from telegram_reply import TelegramReplies
@@ -148,12 +158,46 @@ def collect(chat_id, *, answer=False, embeddings=False):
             f"Bot @{replies.username} | PID={os.getpid()} | agent=python | reasoning={replies.reasoning_effort} | timings=on",
             flush=True,
         )
+    from telegram_menu import Menu
+    from telegram_reply import telegram
+
+    menu = Menu(
+        lambda method, payload: telegram(token, method, payload),
+        chat_id,
+        secret,
+        replies.username if replies else telegram(token, "getMe", {})["username"],
+        private=bool(replies and replies.private_enabled),
+        answers=answer,
+    )
+    menu.register()
     if embeddings:
         from telegram_embed_worker import run
 
         worker = Thread(target=run, args=(chat_id,), name="embeddings", daemon=True)
         worker.start()
         print("Embedding worker started.", flush=True)
+    if setting("GLOSSARY_AUTO") == "1":
+        from glossary.update import schedule
+
+        Thread(target=schedule, args=(chat_id,), name="glossary", daemon=True).start()
+
+    def change(key, cutoff, mode):
+        nonlocal cutoffs
+        from contextlib import nullcontext
+
+        from glossary import dictionary
+
+        with replies.delivery_lock if replies else nullcontext():
+            with withdrawals.ledger(DATA_DIR, chat_id, secret, (key, cutoff, mode)) as cutoffs:
+                if replies:
+                    replies.invalidate()
+                dictionary.cache_clear()
+                try:
+                    psql(withdrawals.purge_sql(chat_id, cutoffs))
+                except (OSError, subprocess.CalledProcessError):
+                    # The ledger is durable. Restart and replay before accepting more queries.
+                    raise SystemExit("Privacy cleanup pending. Restart the collector.") from None
+
     offset = 0
     print(f"Waiting for Telegram messages from group {chat_id}.", flush=True)
     while True:
@@ -165,7 +209,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
                 {
                     "offset": offset,
                     "timeout": 25,
-                    "allowed_updates": ["message", "edited_message"],
+                    "allowed_updates": ["message", "edited_message", "callback_query"],
                 }
             ).encode(),
             headers={"Content-Type": "application/json"},
@@ -199,7 +243,19 @@ def collect(chat_id, *, answer=False, embeddings=False):
             if replies is not None and "message" in update:
                 print(f"Telegram received update {update['update_id']}", flush=True)
             try:
-                store_message(update, chat_id, secret, username=replies.username if replies else "")
+                username = replies.username if replies else ""
+                message = update.get("message", {})
+                if menu.handle(update, change, cutoffs):
+                    offset = update["update_id"] + 1
+                    continue
+                incoming = update.get("edited_message") or message
+                sender = incoming.get("from", {}).get("id")
+                if sender and not withdrawals.permits(
+                    cutoffs, author_digest(secret, chat_id, sender), incoming["date"]
+                ):
+                    offset = update["update_id"] + 1
+                    continue
+                store_message(update, chat_id, secret, username=username, cutoffs=cutoffs)
             except (OSError, subprocess.CalledProcessError):
                 print("Postgres write failed. Retrying unconfirmed updates in 5s.", flush=True)
                 time.sleep(5)

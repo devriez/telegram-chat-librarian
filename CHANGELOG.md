@@ -6,6 +6,16 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
+- Add Telegram privacy controls and a private menu for participants.
+
+- Preview Telegram exports and stage approved messages with a resumable offline MiniLM worker.
+
+- Index seven agency pages and distinguish guidance from legislation in the Telegram answer loop.
+
+- Add optional federal law retrieval with Voyage 4 Large, dialogue-aware routing, fixed public topics and verified source links.
+
+- Normalize chat queries locally with variant G. Add optional budgeted SubQ glossary updates with per-group rollback.
+
 - Keep short-lived, per-user dialogue context for follow-ups. Check named discussions, dates, times and prices against retrieved evidence.
 
 - Collect text, captions and edits from one Telegram group. Keep reply links and topic IDs.

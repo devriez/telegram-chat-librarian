@@ -34,7 +34,7 @@ class MiniTests(TestCase):
             patch("embeddings.embed") as cloud,
         ):
             semantic_search.search(-100123, "EKS")
-            local.assert_called_once_with("EKS")
+            local.assert_called_once_with("отчёт о доходах и расходах самозанятого")
             cloud.assert_not_called()
 
     def test_batch_is_not_partially_committed(self):

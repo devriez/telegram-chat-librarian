@@ -1,0 +1,72 @@
+name: telegram-archive
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    cpus: "0.25"
+    mem_limit: 512m
+    environment:
+      POSTGRES_DB: chat_bot
+      POSTGRES_USER: chat_bot
+      POSTGRES_PASSWORD: ${ARCHIVE_DB_PASSWORD:?Set ARCHIVE_DB_PASSWORD}
+    networks: [private]
+    volumes:
+      - archive_data:/var/lib/postgresql/data
+      - ./db/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./db/migrations/04-telegram-ingestion.sql:/docker-entrypoint-initdb.d/04-ingestion.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chat_bot"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.archive
+    init: true
+    profiles: [import]
+    cpus: "${ARCHIVE_CPUS:-0.50}"
+    mem_limit: "${ARCHIVE_MEMORY:-2g}"
+    restart: "on-failure:3"
+    stop_grace_period: 45s
+    depends_on:
+      withdrawals:
+        condition: service_started
+      db:
+        condition: service_healthy
+    networks: [private]
+    environment:
+      CHAT_BOT_DB_HOST: db
+      CHAT_BOT_DB_PASSWORD: ${ARCHIVE_DB_PASSWORD}
+      TOKENIZERS_PARALLELISM: "false"
+      OPENBLAS_NUM_THREADS: "1"
+    command: ["run", "--chat-id", "${ARCHIVE_CHAT_ID:?Set ARCHIVE_CHAT_ID}", "--batch", "${ARCHIVE_BATCH:-8}", "--delay", "${ARCHIVE_DELAY:-1}"]
+    volumes:
+      - ${ARCHIVE_MODELS:-./.vps-data}/withdrawals:/app/.bot-data/withdrawals
+      - ${ARCHIVE_DIR:-./.vps-data/archive}:/input:ro
+      - ${ARCHIVE_MODELS:-./.vps-data}/nym-small:/app/.bot-data/nym-small:ro
+      - ${ARCHIVE_MODELS:-./.vps-data}/minilm:/app/.bot-data/minilm:ro
+      - ${ARCHIVE_MODELS:-./.vps-data}/author.secret:/app/.bot-data/author.secret:ro
+  withdrawals:
+    build:
+      context: .
+      dockerfile: Dockerfile.archive
+    restart: unless-stopped
+    cpus: "0.10"
+    mem_limit: 192m
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [private]
+    environment:
+      CHAT_BOT_DB_HOST: db
+      CHAT_BOT_DB_PASSWORD: ${ARCHIVE_DB_PASSWORD}
+    command: ["watch", "--chat-id", "${ARCHIVE_CHAT_ID}"]
+    volumes:
+      - ${ARCHIVE_MODELS:-./.vps-data}/withdrawals:/app/.bot-data/withdrawals
+      - ${ARCHIVE_MODELS:-./.vps-data}/author.secret:/app/.bot-data/author.secret:ro
+networks:
+  private:
+    internal: true
+volumes:
+  archive_data:

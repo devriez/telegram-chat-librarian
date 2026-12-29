@@ -7,6 +7,7 @@ import sys
 from datetime import datetime
 from subprocess import CalledProcessError
 
+import glossary
 import minilm
 from database import psql
 from local_redactor import clean
@@ -77,6 +78,7 @@ def search(
     query = validate_search(query, since, until)
     if not 0 <= float(min_similarity) <= 1:
         raise ValueError("Invalid similarity threshold")
+    query = glossary.normalize(chat_id, query, psql)
     try:
         vectors = minilm.encode(query)
     except minilm.ModelError:

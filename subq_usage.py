@@ -40,6 +40,14 @@ def reserve(scope, size, maximum):
     # Overestimate prompt tokens by using request bytes plus message framing.
     amount = (size + 256) * INPUT + maximum * OUTPUT
     with ledger() as db:
+        if scope.startswith("glossary-"):
+            cap = Decimal(setting("GLOSSARY_BUDGET_USD", "0.10"))
+            db.execute("INSERT OR IGNORE INTO totals(scope) VALUES (?)", (scope,))
+            spent = db.execute(
+                "SELECT cost+reserved FROM totals WHERE scope=?", (scope,)
+            ).fetchone()[0]
+            if not cap.is_finite() or spent + amount > int(cap * UNIT):
+                raise OSError("Monthly glossary budget exhausted")
         used = db.execute("SELECT SUM(cost+reserved) FROM totals").fetchone()[0]
         if used + amount > limit():
             raise OSError("Local SubQ budget exhausted")
