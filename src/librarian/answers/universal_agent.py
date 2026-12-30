@@ -31,10 +31,22 @@ question — запрос. dialogue содержит предыдущие реп
 
 Если достаточно данных пользователя (беседа, перевод, творчество, арифметика),
 ответь сразу: {"action":"answer","text":"ответ","ids":[]}. Учитывай поправки.
+Если уточнение можно решить из dialogue (например, умножить цену входа на число
+гостей), ответь сразу без поиска с ids=[]. Новые факты о чате требуют поиска.
 Не добавляй вымышленные личные обстоятельства, адреса, даты или имена.
 Для конкретного предмета, события, названия клуба или опыта группы ищи даже
 без слова «чат». Первый поиск в чате: {"action":"search_chat"}.
 Бот сам ищет по исходному вопросу с учётом темы уточнения.
+Если нужны опыт участников, отзывы или рекомендации, даже без слова «опыт»,
+сразу задай второй запрос для поиска других примеров, даже если одного хватает:
+{"action":"search_chat","experience":true,"query":"название или синонимы темы"}.
+Бот выполнит оба поиска. Для search_both добавь те же experience и query.
+Для одного конкретного факта второй поиск нужен только при нехватке сведений.
+В messages одинаковый speaker означает одного автора. Без speaker автор неизвестен.
+Обобщи разные подходящие случаи из обеих выдач, включая расхождения. Для каждого
+приведи результат и добавь его источник в ids. Повторы и исправления одного автора
+не считай разными людьми. Не додумывай число людей. Не выводи номера speaker.
+Если нашёлся только один опыт, так и скажи. Не превращай личный опыт в правило.
 Для официальных правил и документов выбери 1–3 точных номера тем из каталога.
 Если просят ссылку на закон, выполни поиск и укажи ids. Ссылки добавит бот,
 не пиши URL и не заканчивай ответ вводной фразой перед ссылкой.
@@ -126,6 +138,8 @@ class UniversalAgent(TelegramReplies):
             period=period,
         )
         labels, originals, rows = {}, {}, {}
+        speakers: dict[str, int] = {}
+        experience = False
         searches, reads = set(), set()
         public = False
         public_failed = False
@@ -245,6 +259,12 @@ class UniversalAgent(TelegramReplies):
             if seconds <= 0:
                 return UNAVAILABLE
             context["calls_left"] = remaining
+            if experience:
+                # Only expose per-answer labels, including for previously quoted rows.
+                for entry in context["messages"]:
+                    row = rows[originals[entry["message_id"]]]
+                    if author := row.get("author_key"):
+                        entry["speaker"] = speakers.setdefault(author, len(speakers) + 1)
             try:
                 action, _ = self.ask_subq(policy, context, min(seconds, 25))
                 if not isinstance(action, dict):
@@ -254,6 +274,8 @@ class UniversalAgent(TelegramReplies):
                     return UNAVAILABLE
                 if rewrite_ids is not None and kind != "answer":
                     return MASKED_REPLY
+                if experience and len(searches) == 1 and kind in ("answer", "no_answer"):
+                    raise IncompleteAnswer(REPHRASE)
                 if kind == "answer":
                     text = conversation.parse_reply({"text": action.get("text")})
                     if TOPIC_REFUSAL.search(text):
@@ -286,7 +308,16 @@ class UniversalAgent(TelegramReplies):
                         kind != "search_chat" and ids is None
                     ):
                         raise IncompleteAnswer("missing search arguments")
+                    collect = (
+                        query is not None and not searches and action.get("experience") is True
+                    )
                     lookup(query, ids)
+                    if collect:
+                        experience = True
+                        context["experience"] = True
+                        if time.monotonic() >= deadline:
+                            return UNAVAILABLE
+                        lookup(query, None)
                     if not rows and (
                         len(searches) == 2 or (public and not searches and not history)
                     ):
@@ -325,6 +356,19 @@ class UniversalAgent(TelegramReplies):
                     ):
                         raise IncompleteAnswer("invalid citations")
                     cited = [originals[i] for i in ids]
+                    if (
+                        experience
+                        and remaining > 1
+                        and rewrite_ids is None
+                        and len(speakers) > 1
+                        and speakers.keys() - {rows[i].get("author_key") for i in cited if i > 0}
+                        and not context.get("checked_speakers")
+                    ):
+                        context["checked_speakers"] = True
+                        raise IncompleteAnswer(
+                            "Проверь опыт других авторов. Добавь их примеры и ids, если они "
+                            "по теме. Если других подходящих примеров нет, оставь один."
+                        )
                     needs_chat = (history or searches) and not any(i > 0 for i in cited)
                     needs_law = (public or official) and not any(i < 0 for i in cited)
                     if needs_chat and (not cited or len(searches) < 2):

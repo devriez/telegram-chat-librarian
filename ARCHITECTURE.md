@@ -121,6 +121,16 @@ shared call budget. Reordered or punctuation-only duplicates do not count.
 The two searches share 20 sources. Direct matches on retry can replace
 related neighbors without reassigning temporary labels. Attempt numbers
 and hit counts are logged without query or evidence text.
+
+For experience requests SubQ sets experience=true and supplies an alternative
+query in the first chat action. C runs both local queries in the same scope
+and charges the public lookup at most once. Author-enabled local retrieval
+includes the group-scoped author key. C maps it to a per-answer speaker
+number only for experience requests. Missing keys remain unattributed.
+The key never enters model context or rendered links. If multiple known
+speakers appear but some are uncited, C can request one review within the
+existing call budget. Irrelevant sources need not be cited.
+
 C records completed chat queries before emitting the standard history miss.
 An early no_answer on an ordinary group turn triggers local retrieval. Resolved
 follow-ups supply the masked subject. A small text guard catches common

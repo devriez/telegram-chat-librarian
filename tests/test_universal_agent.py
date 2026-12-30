@@ -405,3 +405,74 @@ class AgentTests(TestCase):
     def test_retry_failure_does_not_claim_missing_history(self):
         self.search.side_effect = [[ROW], OSError()]
         self.assertEqual(self.run_case(SEARCH, dict(SEARCH, query="выставка")), agent.UNAVAILABLE)
+
+    def test_experience_combines_distinct_authors_and_deduplicates(self):
+        question = "Сколько ждали ремонт в мастерской «Синий якорь»? Поделитесь опытом."
+        first = dict(message_id=80, body="Я ждал 3 дня.", author_key="local-alpha")
+        second = dict(message_id=81, body="Я ждала 12 дней.", author_key="local-beta")
+        correction = dict(message_id=82, body="Поправка, 4 дня.", author_key="local-alpha")
+        self.search.side_effect = [[first], [first, second, correction]]
+        result = self.run_case(
+            dict(SEARCH, experience=True, query="Синий якорь"),
+            reply("Один ждал 4 дня.", 3),
+            reply("Один ждал 4 дня, другая — 12 дней.", 3, 2),
+            question=question,
+        )
+        self.assertEqual([c.args[1] for c in self.search.call_args_list], [question, "Синий якорь"])
+        context = self.ask.call_args.args[1]
+        self.assertEqual([m["speaker"] for m in context["messages"]], [1, 2, 1])
+        self.assertNotIn("local-", str(self.ask.call_args_list) + result)
+        self.assertIn("/82", result)
+        self.assertIn("/81", result)
+        self.assertNotIn("/80", result)
+
+    def test_experience_requires_distinct_query_and_handles_unknown_authors(self):
+        self.search.side_effect = [[ROW], [ROW]]
+        result = self.run_case(
+            dict(SEARCH, experience=True, query="Отзывы!"),
+            reply("Вход стоит 10 евро.", 1),
+            dict(SEARCH, query="цена билета"),
+            reply("Вход стоит 10 евро.", 1),
+            question="Отзывы?",
+        )
+        self.assertEqual(self.search.call_count, 2)
+        self.assertIn("/814", result)
+        self.assertNotIn("speaker", self.ask.call_args.args[1]["messages"][0])
+
+    def test_experience_does_not_force_irrelevant_sources(self):
+        self.search.side_effect = [
+            [dict(ROW, author_key="local-alpha")],
+            [dict(message_id=81, body="Отзыв о другом музее.", author_key="local-beta")],
+        ]
+        only = reply("Вход стоит 10 евро.", 1)
+        result = self.run_case(dict(SEARCH, experience=True), only, only)
+        self.assertIn("/814", result)
+        self.assertNotIn('/81"', result)
+        self.assertEqual(self.ask.call_count, 3)
+
+    def test_fact_and_arithmetic_do_not_need_experience_search(self):
+        self.search.return_value = [dict(ROW, author_key="local-alpha")]
+        self.run_case(SEARCH, reply("Вход стоит 10 евро.", 1))
+        self.search.assert_called_once()
+        self.assertNotIn("speaker", self.ask.call_args.args[1]["messages"][0])
+        self.search.reset_mock()
+        turn = Turn((Exchange("Сколько?", "Вход стоит 14 евро.", "Вход"),), branch=(-100123, -3, 0))
+        result = self.run_case(reply("42 евро."), question="А за троих?", turn=turn)
+        self.assertIn("42 евро", result)
+        self.search.assert_not_called()
+
+    def test_experience_reviews_missing_third_account_once(self):
+        rows = [
+            dict(message_id=300 + i, body=f"Ждал {days} дней.", author_key=f"local-{i}")
+            for i, days in enumerate((5, 6, 7))
+        ]
+        self.search.side_effect = [rows[:2], rows[1:]]
+        result = self.run_case(
+            dict(SEARCH, experience=True),
+            reply("Ждали 5 и 6 дней.", 1, 2),
+            reply("Ждали 5, 6 и 7 дней.", 1, 2, 3),
+        )
+        self.assertEqual(self.search.call_count, 2)
+        self.assertEqual(self.ask.call_count, 3)
+        for mid in range(300, 303):
+            self.assertIn(f"/{mid}", result)

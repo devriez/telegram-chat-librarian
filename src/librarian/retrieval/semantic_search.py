@@ -51,7 +51,7 @@ def read_message(chat_id, message, *, include_author=False):
         raise ValueError("Message ID is out of range.")
     columns = "chat_id, message_id, body, sent_at, reply_to_message_id"
     if include_author:
-        columns += ", author_name"
+        columns += ", author_name, author_key"
     return json.loads(
         psql(f"""
         SELECT COALESCE(row_to_json(result)::text, 'null')
@@ -100,7 +100,7 @@ def search(
         .encode("utf-8")
         .hex()
     )
-    author_column = ", m.author_name" if include_authors else ""
+    author_column = ", m.author_name, m.author_key" if include_authors else ""
     final_query = """
         SELECT COALESCE(json_agg(ranked ORDER BY similarity DESC, sent_at DESC,
                                  message_id DESC), '[]') FROM ranked;
