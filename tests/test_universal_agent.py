@@ -14,7 +14,7 @@ from src.librarian.dialogue.dialogue import Exchange, Turn
 from src.librarian.privacy.nym_small import NymSmall
 from src.librarian.privacy.redaction import CleanText, RedactionError, redact
 
-SEARCH = dict(action="search_chat", query="билет")
+SEARCH = dict(action="search_chat", query="билет", topics=[])
 LAW = dict(action="search_law", topics=[27])
 ROW = dict(message_id=814, body="Вход стоит 10 евро.", reply_to_message_id=804)
 DOC = dict(
@@ -100,14 +100,14 @@ class AgentTests(TestCase):
         self.assertIn("/814", result)
         self.assertNotIn(DOC["url"], result)
 
-    def test_law_alone_retries_chat_without_inventing_examples(self):
+    def test_explicit_history_retries_chat_without_inventing_examples(self):
         self.search.return_value = []
         result = self.run_case(
             LAW,
             reply("Правило.", 1),
             dict(SEARCH, query="выдача"),
             reply("Правило.", 1),
-            question="Как получить билет?",
+            question="Что писали в чате о выдаче билетов?",
         )
         self.assertEqual(self.search.call_count, 2)
         self.assertIn(DOC["url"], result)
@@ -116,10 +116,51 @@ class AgentTests(TestCase):
 
     def test_practical_question_cannot_skip_search(self):
         result = self.run_case(
-            reply("Не проверено."), reply("Вход стоит 10 евро.", 1), question="Как получить билет?"
+            reply("Не проверено."),
+            SEARCH,
+            reply("Вход стоит 10 евро.", 1),
+            question="Как получить билет?",
         )
         self.search.assert_called_once()
         self.assertIn("/814", result)
+
+    def test_either_source_can_support_a_mixed_answer(self):
+        for ref, expected, absent in [(1, DOC["url"], "/814"), (2, "/814", DOC["url"])]:
+            with self.subTest(ref=ref):
+                result = self.run_case(dict(SEARCH, topics=[27]), reply("Ответ.", ref))
+                self.assertIn(expected, result)
+                self.assertNotIn(absent, result)
+                self.assertNotIn(agent.NO_ANSWER, result)
+        self.assertEqual(self.search.call_count, 2)
+        self.assertEqual(self.public.call_count, 2)
+
+    def test_procedure_is_not_a_request_for_anecdotes(self):
+        result = self.run_case(
+            dict(SEARCH, action="search_both", topics=[40], experience=True),
+            reply("Подготовьте документы.", 1, 2),
+            question="как получить визу фрилансера в Германии?",
+        )
+        self.assertIn("/814", result)
+        self.assertIn(DOC["url"], result)
+        self.search.assert_called_once()
+        self.assertNotIn("experience", self.ask.call_args.args[1])
+
+    def test_omitted_catalogue_decision_requests_topics(self):
+        result = self.run_case(
+            dict(action="search_chat"), dict(SEARCH, topics=[27]), reply("Ответ.", 1, 2)
+        )
+        self.search.assert_called_once()
+        self.public.assert_called_once()
+        self.assertIn("/814", result)
+        self.assertIn(DOC["url"], result)
+
+    def test_mixed_links_survive_display_limit(self):
+        self.search.return_value = [
+            dict(ROW, message_id=i, reply_to_message_id=None) for i in range(1, 4)
+        ]
+        answer = self.run_case(dict(SEARCH, topics=[27]), reply("Ответ.", 2, 3, 4, 1))
+        self.assertIn(DOC["url"], answer)
+        self.assertEqual(answer.count("t.me/c/"), 2)
 
     def test_mixed(self):
         result = self.run_case(SEARCH, LAW, reply("Вход стоит 10 евро.", 1, 3))
@@ -423,7 +464,7 @@ class AgentTests(TestCase):
                 self.search.reset_mock()
                 self.search.side_effect = [first, [ROW]]
                 answer = self.run_case(
-                    dict(action="search_chat"),
+                    dict(action="search_chat", topics=[]),
                     miss,
                     dict(SEARCH, query="Парус"),
                     reply("Вход стоит 10 евро.", len(first) + 1),

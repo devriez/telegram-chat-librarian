@@ -34,32 +34,30 @@ question — запрос. dialogue содержит предыдущие реп
 Если уточнение можно решить из dialogue (например, умножить цену входа на число
 гостей), ответь сразу без поиска с ids=[]. Новые факты о чате требуют поиска.
 Не добавляй вымышленные личные обстоятельства, адреса, даты или имена.
-Основной источник практического ответа — переписка группы. На вопрос «как получить»,
-«куда подать», «что подготовить» найди в чате реальные действия участников и дай
-краткий порядок шагов со ссылками. Для проверки правил дополни поиск через search_both.
-Отличай опыт от обязательных условий. Не заменяй инструкцию пересказом закона.
-Не ссылайся на случайные совпадения. Если после двух поисков практики нет, укажи
-только подтверждённое официальными источниками, не приписывая это участникам.
-Для конкретного предмета, события, названия клуба или опыта группы ищи даже
-без слова «чат». Первый поиск в чате: {"action":"search_chat"}.
-Бот сам ищет по исходному вопросу с учётом темы уточнения.
-Если нужны опыт участников, отзывы или рекомендации, даже без слова «опыт»,
-сразу задай второй запрос для поиска других примеров, даже если одного хватает:
-{"action":"search_chat","experience":true,"query":"название или синонимы темы"}.
-Бот выполнит оба поиска. Для search_both добавь те же experience и query.
-Для одного конкретного факта второй поиск нужен только при нехватке сведений.
-Только при явном запросе закона или официальной нормы допустим один search_law
-без чата. Для правил и документов выбери 1–3 точных номера тем из каталога.
+Для фактических вопросов по умолчанию ищи одновременно в переписке и официальной
+базе: {"action":"search_both","topics":[1]}. Выбери 1–3 подходящих номера из
+каталога вместо 1. Если темы нет или база отключена, верни {"action":"search_chat","topics":[]}.
+Не выбирай случайную тему. Бот сам ищет в чате по исходному вопросу с учётом уточнений.
+Для прямого запроса текста закона или официальной нормы допустим search_law.
+Для практического вопроса «как получить», «куда подать», «что подготовить»
+дай конкретные шаги. Это инструкция, не сбор историй. Не ставь experience.
+Только если просят опыт, отзывы или примеры участников, добавь к первому поиску
+"experience":true и "query":"другая формулировка". Бот выполнит два поиска в чате.
+Оцени применимость каждого фрагмента без приоритета источников. Если полезны
+оба, объедини их в одном ответе и укажи ссылки на оба через ids. Если полезен
+только один, опирайся на него. Не добавляй нерелевантные ссылки ради количества.
+Отличай опыт участников от требований. При расхождениях объясни разницу.
+Свои знания используй для объяснения терминов и рассуждений. Не выдавай
+догадки за подтверждённые правила, актуальные требования или опыт участников.
 Проверяй специальные нормы и исключения. Для свободных профессий различай
 freiberufliche Tätigkeit и предпринимательство, въездную визу и ВНЖ.
 Если просят ссылку на закон, выполни поиск и укажи ids. Ссылки добавит бот,
 не пиши URL и не заканчивай ответ вводной фразой перед ссылкой.
 {"action":"search_law","topics":[1]}
-Если нужны обе стороны, в том числе для оформления виз и документов, сразу запроси их вместе: {"action":"search_both","topics":[1]}.
 Номер 1 в примерах замени подходящим. Официальный поиск возможен один раз.
 {"action":"get_message","message":1} — прочитай известный номер родителя.
 После первого поиска проверь, есть ли в messages ответ именно на заданный вопрос.
-Если ничего не найдено ИЛИ найдены сообщения по теме, но нужного факта нет,
+Если ни один источник не отвечает на вопрос или нужен дополнительный опыт группы,
 обязательно повтори поиск один раз: {"action":"search_chat","query":"новые слова"}.
 Выбери 1–3 характерных слова. Предпочитай точное название из кавычек, редкий термин
 или организацию. Иначе используй синонимы. Не повторяй первый запрос.
@@ -131,6 +129,15 @@ REPHRASE = (
 )
 
 
+def initial_search(action: dict, official_only: bool) -> str:
+    """Use both stores for an in-catalogue topic unless only a rule was requested."""
+    if official_only and action["action"] == "search_law":
+        return "search_law"
+    if "topics" not in action:
+        raise IncompleteAnswer("Укажи topics для search_both или [] вне каталога.")
+    return "search_chat" if action["topics"] == [] else "search_both"
+
+
 def query_key(query: str) -> frozenset[str]:
     return frozenset(re.findall(r"\w+", query.casefold()))
 
@@ -190,8 +197,15 @@ class UniversalAgent(TelegramReplies):
         _, period = history_query(masked.searchable, now)
         history = bool(period[0] or conversation.HISTORY_REQUEST.search(masked.masked))
         official = bool(routing.OFFICIAL_REQUEST.search(masked.masked))
-        chat_first = history or not official
-        practical = chat_first and bool(PRACTICAL.search(masked.masked))
+        official_only = official and not history
+        practical = not official_only and bool(PRACTICAL.search(masked.masked))
+        procedure = (
+            practical
+            and not history
+            and not re.search(
+                r"\b(?:опыт\w*|пример\w*|отзыв\w*|участник\w*)\b", masked.masked, re.I
+            )
+        )
         context = dict(
             question=masked.masked,
             now=now.isoformat(),
@@ -253,7 +267,7 @@ class UniversalAgent(TelegramReplies):
         def missing():
             if public_failed:
                 return routing.FAILED
-            if public or official:
+            if official or (public and not searches):
                 return routing.MISSING
             return NO_ANSWER if searches else UNAVAILABLE
 
@@ -346,6 +360,10 @@ class UniversalAgent(TelegramReplies):
                 if kind == "answer" and practical and not searches:
                     if remaining == 1:
                         return UNAVAILABLE
+                    if self.knowledge_enabled and not public:
+                        raise IncompleteAnswer(
+                            "Сначала выполни search_both с номерами тем или search_chat с topics=[] вне каталога."
+                        )
                     lookup(masked.searchable, None)
                     continue
                 if kind == "answer":
@@ -374,9 +392,8 @@ class UniversalAgent(TelegramReplies):
                         if not rows and (searches or public):
                             return missing()
                         raise IncompleteAnswer("finish using current evidence")
-                    # A model-selected legal topic supplements a normal group lookup.
-                    if kind == "search_law" and not searches and chat_first:
-                        kind = "search_both"
+                    if not searches and not public and self.knowledge_enabled:
+                        kind = initial_search(action, official_only)
                     query = None if kind == "search_law" else action.get("query", "")
                     ids = None if kind == "search_chat" else action.get("topics", [])
                     if (kind != "search_law" and query is None) or (
@@ -384,7 +401,10 @@ class UniversalAgent(TelegramReplies):
                     ):
                         raise IncompleteAnswer("missing search arguments")
                     collect = (
-                        query is not None and not searches and action.get("experience") is True
+                        query is not None
+                        and not searches
+                        and action.get("experience") is True
+                        and not procedure
                     )
                     lookup(query, ids)
                     if collect:
@@ -456,15 +476,24 @@ class UniversalAgent(TelegramReplies):
                             "Проверь опыт других авторов. Добавь их примеры в items, если они "
                             "по теме. Если других подходящих примеров нет, сохрани прежние."
                         )
-                    needs_chat = (history or searches) and not any(i > 0 for i in cited)
+                    if (searches or public) and not cited:
+                        raise IncompleteAnswer("missing citations")
+                    needs_chat = history and not any(i > 0 for i in cited)
                     needs_law = (official or public_failed) and not any(i < 0 for i in cited)
-                    if needs_chat and len(searches) == 1 and cited:
-                        raise IncompleteAnswer(REPHRASE)
-                    if needs_chat and (not cited or len(searches) < 2):
-                        raise IncompleteAnswer("chat evidence required or no_answer")
+                    if needs_chat and len(searches) < 2:
+                        raise IncompleteAnswer(
+                            REPHRASE if searches else "chat evidence required or no_answer"
+                        )
                     if needs_law and (not cited or not public or any(i < 0 for i in rows)):
                         raise IncompleteAnswer("official evidence required or no_answer")
-                    if len(text) > 280 and remaining > 1 and not items and rewrite_ids is None:
+                    if (
+                        len(text) > 280
+                        and remaining > 1
+                        and not items
+                        and rewrite_ids is None
+                        and not context.get("shorten")
+                    ):
+                        context["shorten"] = True
                         raise IncompleteAnswer(
                             "Сократи вывод до 280 символов. Сохрани шаги и ссылки."
                         )

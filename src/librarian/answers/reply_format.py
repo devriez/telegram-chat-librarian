@@ -37,10 +37,12 @@ def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=N
 
     def links(ids, action="пишет"):
         result = []
+        kinds = []
         for message_id in dict.fromkeys(ids):
             if type(message_id) is not int or message_id not in evidence:
                 continue
             if official and message_id in official:
+                kinds.append("official")
                 law = official[message_id]
                 caption = plain(law["title"][:150])
                 url = html.escape(law["url"], quote=True)
@@ -49,11 +51,17 @@ def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=N
             url = message_url(chat_id, public_username, message_id)
             if not url:
                 continue
+            kinds.append("chat")
             caption = "Источник" if not result else f"Источник {len(result) + 1}"
             if mode == "group":
                 author = plain(authors.get(message_id, "")[:80]).strip()
                 caption = f"{action} {author}" if author else "в обсуждении"
             result.append(f'<a href="{url}">{caption}</a>')
+        # Keep both cited source types visible even when the first three are alike.
+        if mode == "group" and len(result) > 3:
+            if len(set(kinds[:3])) == 1 and len(set(kinds)) == 2:
+                other = next(i for i, kind in enumerate(kinds) if kind != kinds[0])
+                result[2] = result[other]
         return " ".join(result[:3])
 
     if not evidence.intersection(

@@ -83,9 +83,11 @@ same revision and reject mismatches.
    Implicit follow-ups use the sender and thread. Masked context lives in memory
    and disappears on restart.
 2. [UniversalAgent](src/librarian/answers/universal_agent.py) uses one SubQ policy for group
-   conversation and tool selection. An initial official lookup also retrieves
-   chat evidence unless the request is explicitly official without a history
-   requirement. A public-only draft triggers a second chat lookup when needed.
+   conversation and tool selection. The initial search requires an explicit
+   topic selection when public retrieval is enabled. Covered topics trigger
+   parallel retrieval from both stores by default. An empty list means no
+   matching topic. Explicit source requests still require matching evidence.
+   Mixed citations retain both types within the three-link display limit.
    Group prompts keep up to 1,200 characters per chat message and 2,400 per
    public document. Topic 40 prefers both the general self-employment criteria
    and the liberal professions provision of section 21. The public topic menu is scoped to

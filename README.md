@@ -86,11 +86,13 @@ direct replies to the bot are excluded from indexing.
 
 The collector uses [UniversalAgent](src/librarian/answers/universal_agent.py) (C) for groups.
 Conversation is open to any topic. The catalog only limits public retrieval.
-For practical group questions, chat history is the primary source. A first
-law-only tool request also searches chat unless the user explicitly asks for
-an official rule without requesting chat history. Public results can supplement
-the answer. If only official evidence supports it after two chat searches, the
-bot notes the missing chat evidence. Simple conversation can skip retrieval. The model handles arithmetic
+For factual group questions the bot searches chat and enabled public documents
+in parallel when the topic is covered. The model can cite either or both based
+on relevance. Explicit requests for a rule alone may use only official sources.
+An empty topic list keeps out-of-catalogue searches in chat. The model can
+explain terms and reason about the evidence. Claims about current rules and
+participants' experiences must be sourced. Simple conversation can skip retrieval.
+The model handles arithmetic
 directly without an independent calculation check. It has no web access.
 For a group history lookup, the first query uses the original locally cleaned
 question, including the masked subject of a follow-up when available.

@@ -4,7 +4,7 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ## Unreleased
 
-- Prioritize group history for practical questions and include the liberal professions provision in residence permit searches.
+- Search group history and relevant official documents together by default and include the liberal professions provision in residence permit searches.
 
 - Allow the owner of an isolated test group to preview one authorized archive with source links.
 
