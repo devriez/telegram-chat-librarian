@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for completed Voyage requests
+
+[Path]
+PathExists=/opt/projects/chat-bot/.vps-data/.voyage-usage.sqlite3.notify
+PathExists=/opt/projects/chat-bot/.vps-data/.voyage-usage.sqlite3.pending
+
+[Install]
+WantedBy=multi-user.target

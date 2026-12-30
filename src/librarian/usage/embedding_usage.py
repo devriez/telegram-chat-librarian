@@ -109,7 +109,14 @@ def request_slot(input_type: str):
                 "INSERT INTO requests(tokens,state,created_at) VALUES (0,'unreported',?)",
                 (int(time.time()),),
             )
-        yield row.lastrowid
+        try:
+            yield row.lastrowid
+        finally:
+            # Wake the host after settlement, including attempts with no reported usage.
+            try:
+                LEDGER.with_name(LEDGER.name + ".notify").touch()
+            except OSError:
+                print("WARNING Could not signal the Voyage budget monitor.", flush=True)
 
 
 def record_usage(request_id: int, tokens: int, *, retry_after: int = 0):

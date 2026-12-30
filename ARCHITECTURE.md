@@ -145,7 +145,10 @@ response can understate usage and a final batch can exceed the remaining cap.
 
 [budget_alerts.py](src/librarian/usage/budget_alerts.py) shares the Voyage
 sum and thresholds with the [VPS monitor](scripts/deploy/voyage_alert.py).
-Its unprivileged timer reads the SQLite ledger in read-only mode and the
+After each request the worker touches a ledger-adjacent `.notify` file.
+A systemd path unit watches it and unfinished `.pending` checks. The host
+service claims the signal by renaming it before reading the ledger, so calls
+during delivery can trigger another check. It reads SQLite read-only and the
 numeric VPS allowance. It uses the paired host notifier and stores delivered
 thresholds in `~/.local/state/chat-knowledge/voyage-alerts.json`.
 [usage_report.py](src/librarian/usage/usage_report.py)

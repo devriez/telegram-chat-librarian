@@ -55,11 +55,26 @@ def check(send, *, root: Path = ROOT, state: Path = STATE) -> bool:
     return True
 
 
+def deliver_pending(send, *, root: Path = ROOT, state: Path = STATE) -> bool:
+    # Claim before reading so a request during delivery leaves a fresh wake-up.
+    marker = root / ".vps-data/.voyage-usage.sqlite3.notify"
+    pending = marker.with_suffix(".pending")
+    try:
+        marker.replace(pending)
+    except FileNotFoundError:
+        if not pending.exists():
+            return True
+    if not check(send, root=root, state=state):
+        return False
+    pending.unlink()
+    return True
+
+
 if __name__ == "__main__":
     sys.path[:0] = [str(Path(__file__).parent), "/usr/local/lib/vps-backup"]
     from budget_alerts import VOYAGE_THRESHOLDS, voyage_total
     from notify import send
 
-    raise SystemExit(int(not check(send)))
+    raise SystemExit(int(not deliver_pending(send)))
 else:
     from src.librarian.usage.budget_alerts import VOYAGE_THRESHOLDS, voyage_total

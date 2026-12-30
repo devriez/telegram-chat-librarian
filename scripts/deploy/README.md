@@ -80,8 +80,9 @@ adding it. Only ELSTER EÜR uses automatic year-based URL expansion.
 ## Voyage budget alerts
 
 After deploying the new bot, run `./scripts/deploy/Knowledge.command --voyage-only`
-to install or update only the five-minute monitor. It runs once immediately.
-The full installer also installs this timer. Reinstall when the shared
+to replace the old timer with a systemd path unit. Both installation modes
+watch for a signal after each Voyage request. The operator needs write access
+to the ledger directory to claim signals. Reinstall when the shared
 `budget_alerts.py`, host script or units change. The existing operator needs
 read access to the VPS ledger, the numeric `VPS_VOYAGE_TOKEN_LIMIT` in
 `.env.vps` and the paired backup notifier. No provider API calls are made.
@@ -90,6 +91,7 @@ An absent or zero cap disables notifications.
 The monitor sends only the highest reached threshold (80%, 95%, 100%) and
 aggregate token counts. A successful send updates
 `~/.local/state/chat-knowledge/voyage-alerts.json` per cap. Failed sends retry
-on the next tick. Check `systemctl list-timers chat-voyage-alert.timer` and
+after five minutes, even without another request. There is no idle polling.
+Check `systemctl is-active chat-voyage-alert.path` and
 `systemctl show chat-voyage-alert.service -p Result -p ExecMainStatus`.
-Use `sudo systemctl disable --now chat-voyage-alert.timer` to stop alerts.
+Use `sudo systemctl disable --now chat-voyage-alert.path` to stop alerts.

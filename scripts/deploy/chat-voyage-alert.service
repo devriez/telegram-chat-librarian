@@ -4,6 +4,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+Restart=on-failure
+RestartSec=5min
 User=@OPERATOR@
 TimeoutStartSec=45
 UMask=0077

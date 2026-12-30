@@ -29,6 +29,49 @@ class VoyageAlerts(TestCase):
     def check(self):
         return alerts.check(self.send, root=self.root, state=self.state)
 
+    def deliver(self):
+        return alerts.deliver_pending(self.send, root=self.root, state=self.state)
+
+    @patch.object(usage, "limit", return_value=100)
+    def test_request_signals_and_delivery_race(self, _limit):
+        marker = usage.LEDGER.with_name(usage.LEDGER.name + ".notify")
+        with usage.request_slot("query") as request_id:
+            usage.record_usage(request_id, 80)
+            self.assertFalse(marker.exists())
+        self.assertTrue(marker.exists())
+        self.send.return_value = False
+        self.assertFalse(self.deliver())
+        self.assertFalse(marker.exists())
+        self.assertTrue(marker.with_suffix(".pending").exists())
+
+        def next_request(_text):
+            with usage.request_slot("query") as request_id:
+                usage.record_usage(request_id, 20)
+            return True
+
+        self.send.side_effect = next_request
+        self.assertTrue(self.deliver())
+        self.assertTrue(marker.exists())
+        self.send.side_effect = None
+        self.send.return_value = True
+        self.assertTrue(self.deliver())
+        self.assertIn("100%", self.send.call_args.args[0])
+        self.assertFalse(marker.exists())
+        self.assertFalse(marker.with_suffix(".pending").exists())
+        with self.assertRaises(usage.BudgetError), usage.request_slot("query"):
+            self.fail("Exhausted budget admitted a request")
+        self.assertFalse(marker.exists())
+
+    def test_unreported_attempt_and_signal_failure(self):
+        with self.assertRaises(TimeoutError), usage.request_slot("query"):
+            raise TimeoutError
+        self.assertTrue(usage.LEDGER.with_name(usage.LEDGER.name + ".notify").exists())
+        self.assertTrue(self.deliver())
+        self.send.assert_not_called()
+        with patch.object(Path, "touch", side_effect=OSError):
+            with self.assertRaises(TimeoutError), usage.request_slot("query"):
+                raise TimeoutError
+
     def test_thresholds_are_based_on_charges_once_per_cap(self):
         self.add(10000, "unknown")
         self.add(10000, "legacy_unknown")

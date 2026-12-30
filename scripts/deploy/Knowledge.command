@@ -1,15 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-units=(chat-voyage-alert.service chat-voyage-alert.timer)
+units=(chat-voyage-alert.service chat-voyage-alert.path)
 scripts=(voyage_alert.py ../../src/librarian/usage/budget_alerts.py)
-timers=(chat-voyage-alert.timer)
+triggers=(chat-voyage-alert.path)
 case "${1:-}" in
   --voyage-only) ;;
   "")
     units+=(chat-knowledge.service chat-knowledge-alert.service chat-knowledge.timer chat-discovery.service)
     scripts+=(discovery.py)
-    timers+=(chat-knowledge.timer)
+    triggers+=(chat-knowledge.timer)
     ;;
   *) exit 2 ;;
 esac
@@ -21,8 +21,8 @@ stage=$("${remote[@]}" vps 'set -e; test -s ~/.config/vps-backup/telegram.json; 
 [[ $stage =~ ^/tmp/chat-knowledge\.[a-zA-Z0-9]{8}$ ]] || exit 1
 trap '"${remote[@]}" vps "cd $stage && rm -f -- ${files[*]} && rmdir $stage"' EXIT
 scp -o StrictHostKeyChecking=yes -q "${paths[@]}" "vps:$stage/"
-echo "Введите пароль sudo на VPS для установки таймеров ${timers[*]}"
-if [[ ${#timers[@]} -gt 1 ]]; then echo "После установки начнётся обновление документов."; fi
+echo "Введите пароль sudo на VPS для установки служб ${triggers[*]}"
+if [[ ${#triggers[@]} -gt 1 ]]; then echo "После установки начнётся обновление документов."; fi
 "${remote[@]}" -t vps "sudo /bin/bash -c 'set -euo pipefail
 umask 077
 work=\$(mktemp -d /run/chat-knowledge.XXXXXXXX)
@@ -35,12 +35,15 @@ systemd-analyze verify ${units[*]}
 install -d -m 0755 /usr/local/lib/chat-knowledge
 install -m 0644 ${scripts[*]##*/} /usr/local/lib/chat-knowledge/
 install -m 0644 ${units[*]} /etc/systemd/system/
+if [[ -f /etc/systemd/system/chat-voyage-alert.timer ]]; then
+    systemctl disable --now chat-voyage-alert.timer
+    rm -f /etc/systemd/system/chat-voyage-alert.timer
+fi
 systemctl daemon-reload
-systemctl enable --now ${timers[*]}
-systemctl start chat-voyage-alert.service
-systemctl list-timers ${timers[*]} --no-pager
+systemctl enable --now ${triggers[*]}
+systemctl is-active ${triggers[*]}
 echo Active release:
 cat /var/lib/chat-deploy/current
 echo
-if [[ ${#timers[@]} -gt 1 ]]; then systemctl start --no-block chat-knowledge.service; fi
+if [[ ${#triggers[@]} -gt 1 ]]; then systemctl start --no-block chat-knowledge.service; fi
 '"

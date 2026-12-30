@@ -6,7 +6,7 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
-- Send private VPS Telegram alerts at 80%, 95% and 100% of the local Voyage limit. Count reported tokens without reserving the full context for each input.
+- Check Voyage usage after each request without idle polling. Send private VPS Telegram alerts at 80%, 95% and 100% of the local Voyage limit. Count reported tokens without reserving the full context for each input.
 - Add six federal law sections and three DRV and TK guides covering Jobcenter decisions, tax deadlines, investment deductions, EU distance sales and self-employment.
 - Index EÜR 2026 and future validated annual guides. Select editions by year and send new official catalogue links privately for review.
 - Add ELSTER EÜR 2025, Jobcenter EKS and TK income guidance, plus an optional weekly VPS refresh with private failure alerts.
