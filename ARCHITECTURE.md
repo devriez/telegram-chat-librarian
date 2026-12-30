@@ -95,7 +95,7 @@ same revision and reject mismatches.
    formats and cannot establish the truth of every claim.
 5. [conversation.py](src/librarian/dialogue/conversation.py) validates plain text and identifies
    explicit history requests. B retains its separate conversation path for
-   comparisons. Private requests use the base TelegramReplies policy.
+   comparisons. Private requests use the base TelegramReplies policy, which denies group retrieval regardless of public source availability.
 6. The bot resolves links locally and sends the reply. Only successful
    delivery advances the conversation. The [MCP interface](README.md#optional-mcp-server)
    exposes chat retrieval independently of Telegram answer generation.

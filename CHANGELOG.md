@@ -4,6 +4,10 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ## Unreleased
 
+### Security
+
+- Prevent private questions from reaching group history when official sources are disabled.
+
 ### Added
 
 - Notify the paired VPS operator of persistent collector, polling, request, database and local model failures and recovery.

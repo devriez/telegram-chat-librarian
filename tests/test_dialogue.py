@@ -60,6 +60,7 @@ class DialogueTests(TestCase):
 
     def test_title_fallback_without_unrelated_evidence(self):
         agent = object.__new__(bot.TelegramReplies)
+        agent._select_sources = lambda *_: dict(chat=True, topics=[])
         agent.chat_id, agent.username, agent.public_username = -100123, "bot", ""
         with (
             patch.object(bot, "clean", side_effect=lambda s: CleanText(s, s)),
@@ -75,18 +76,20 @@ class DialogueTests(TestCase):
                 agent, "ask_subq", return_value=(dict(found=True, summary="7 евро.", ids=[1]), 1)
             ) as ask,
         ):
-            result = agent.answer("private", "Сколько стоит вход в клуб «Дуб»?")
+            result = agent.answer("group", "Сколько стоит вход в клуб «Дуб»?")
             self.assertEqual(search.call_args.args[1], "Дуб")
             self.assertNotIn("Сосна", str(ask.call_args))
             self.assertIn('/30"', result)
 
     def test_commit_after_delivery(self):
         agent = object.__new__(bot.TelegramReplies)
+        agent._select_sources = lambda *_: dict(chat=True, topics=[])
         agent.memory = self.memory
         agent.chat_id = -1
         agent.username = "bot"
         agent.public_username = ""
         agent.group_url = None
+        agent.private_enabled = False
         agent.token = "fake"
         update = {"message": message(), "update_id": 4}
         with (
@@ -109,9 +112,9 @@ class DialogueTests(TestCase):
             patch.object(bot, "telegram", side_effect=[OSError(), True, True]),
         ):
             for i in range(2):
-                agent.deliver(update, "private", "Где клуб «Парус»? secret", time.monotonic())
+                agent.deliver(update, "group", "Где клуб «Парус»? secret", time.monotonic())
                 self.assertEqual(len(self.memory.begin(self.key).previous), i)
-            agent.deliver(update, "private", "А сколько стоит вход?", time.monotonic())
+            agent.deliver(update, "group", "А сколько стоит вход?", time.monotonic())
             context = ask.call_args.args[1]
             self.assertEqual(search.call_args.args[1], "Парус")
             self.assertIn("Парус", context["question"])
@@ -196,6 +199,7 @@ class EvidenceTests(TestCase):
 
     def test_repair(self):
         agent = object.__new__(bot.TelegramReplies)
+        agent._select_sources = lambda *_: dict(chat=True, topics=[])
         agent.chat_id = -100123
         agent.username = "bot"
         agent.public_username = ""
@@ -209,5 +213,5 @@ class EvidenceTests(TestCase):
                 side_effect=[(bad, 1), (dict(bad, summary="В 18:00."), 1), (bad, 1), (bad, 1)],
             ),
         ):
-            self.assertIn("18:00", agent.answer("private", "Когда?"))
-            self.assertEqual(agent.answer("private", "Когда?"), bot.UNAVAILABLE)
+            self.assertIn("18:00", agent.answer("group", "Когда?"))
+            self.assertEqual(agent.answer("group", "Когда?"), bot.UNAVAILABLE)

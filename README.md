@@ -62,7 +62,7 @@ For a BuildKit error involving a non-ASCII checkout path, see the
 | `CHAT_BOT_DB_PASSWORD` | PostgreSQL password for the local volume | Required |
 | `TELEGRAM_TEST_CHAT_ID` | Negative numeric ID of the group to collect and search | Required |
 | `TELEGRAM_COLLECTOR_TOKEN` | Telegram bot token for polling and delivery | Required |
-| `TELEGRAM_ALLOW_TEST_GROUP_IN_PRIVATE` | Allow direct questions about group history | `0` |
+| `TELEGRAM_ALLOW_TEST_GROUP_IN_PRIVATE` | Allow direct questions about official sources only | `0` |
 | `KNOWLEDGE_ENABLED` | Route Telegram questions to chat, official sources or both | `0` |
 | `VOYAGE_API_KEY` | Voyage 4 Large document and topic indexing | Required for new vectors during sync |
 | `VOYAGE_RPM` | Shared Voyage requests per minute | `3` |
@@ -71,7 +71,7 @@ For a BuildKit error involving a non-ASCII checkout path, see the
 | `SUBQ_REASONING_EFFORT` | One of `low`, `high`, `max` | `low` |
 | `SUBQ_BUDGET_USD` | Cumulative local spending allowance in USD | `13` |
 
-**Private access is off by default.** With private access enabled in chat-only mode, anyone who can message the bot can ask about the group. With knowledge routing enabled, accepted private requests can search only public laws and official guidance. The bot does not verify group membership. For a non-public group, the bot can create a join-request link if it has invite permissions.
+**Private access is off by default.** Private requests can search only public laws and official guidance. When knowledge routing is disabled, private questions cannot trigger retrieval or model calls. The bot does not verify group membership. For a non-public group, the bot can create a join-request link if it has invite permissions.
 
 Telegram and MCP use PostgreSQL keyword retrieval and local MiniLM vectors. Only use the Voyage CLI tools with invented data. External SubQ receives masked questions and retrieved excerpts. Automatic masking can miss personal data. Use synthetic data only. Protect database backups, logs, credentials and the local data directory.
 
@@ -291,7 +291,7 @@ the collector log and use the slash commands directly.
 
 ## Participant privacy
 
-Send commands in a private chat with the bot, even when private history answers
+Send commands in a private chat with the bot, even when private answers
 are disabled. They apply to the authenticated sender in the one configured group.
 
 | Command | Effect |

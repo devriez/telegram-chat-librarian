@@ -33,6 +33,48 @@ class PublicTests(TestCase):
         mask.start()
         self.addCleanup(mask.stop)
 
+    def test_private_history_is_closed_even_with_a_quote(self):
+        for enabled in (False, True):
+            self.agent.knowledge_enabled = enabled
+            with (
+                self.subTest(enabled=enabled),
+                patch.object(bot, "search") as search,
+                patch.object(bot, "read_message") as read,
+                patch.object(
+                    self.agent, "ask_subq", return_value=(dict(chat=True, topics=[]), 0)
+                ) as ask,
+            ):
+                answer = self.agent.answer(
+                    "private", "Что писали в группе?", turn=Turn(quoted_id=2345)
+                )
+                self.assertEqual(ask.call_count, int(enabled))
+                self.assertEqual(
+                    answer,
+                    bot.routing.MISSING
+                    if enabled
+                    else "В личных сообщениях доступны только официальные источники. Сейчас они отключены.",
+                )
+                search.assert_not_called()
+                read.assert_not_called()
+
+    def test_private_public_results_cannot_open_chat_tools(self):
+        for action in (dict(action="get_message", message="1"), dict(action="search", query="чат")):
+            with (
+                self.subTest(action=action),
+                patch.object(bot, "search") as search,
+                patch.object(bot, "read_message") as read,
+                patch.object(bot.routing, "lookup", return_value=[LAW]),
+                patch.object(
+                    self.agent, "ask_subq", side_effect=[(PLAN, 0), (action, 0), (result([1]), 0)]
+                ) as ask,
+            ):
+                answer = self.agent.answer("private", "Какая норма?", turn=Turn(quoted_id=2345))
+                self.assertEqual(ask.call_count, 3)
+                self.assertIn(LAW["url"], answer)
+                self.assertNotIn("t.me", answer)
+                search.assert_not_called()
+                read.assert_not_called()
+
     def test_strict_topics(self):
         self.assertEqual(len(knowledge.LAWS), 92)
         for value in [

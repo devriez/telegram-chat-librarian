@@ -58,6 +58,7 @@ class Replies(unittest.TestCase):
         cleaner.start()
         self.addCleanup(cleaner.stop)
         self.agent = object.__new__(bot.TelegramReplies)
+        self.agent._select_sources = lambda *_: dict(chat=True, topics=[])
         self.agent.answers = ThreadPoolExecutor(max_workers=2)
         self.addCleanup(self.agent.answers.shutdown)
         self.agent.usage_scope = "test"
@@ -140,7 +141,7 @@ class Replies(unittest.TestCase):
         ):
             clock.now.return_value = NOW
             self.assertEqual(
-                self.agent.answer("private", "Что писали про встречу 18 декабря?"), bot.NO_ANSWER
+                self.agent.answer("group", "Что писали про встречу 18 декабря?"), bot.NO_ANSWER
             )
             self.assertEqual(search.call_count, 2)
             for call in search.call_args_list:
@@ -190,7 +191,7 @@ class Replies(unittest.TestCase):
                 self.agent, "ask_subq", side_effect=bot.IncompleteAnswer("empty content")
             ) as ask,
         ):
-            self.assertEqual(self.agent.answer("private", "Где компас?"), bot.UNAVAILABLE)
+            self.assertEqual(self.agent.answer("group", "Где компас?"), bot.UNAVAILABLE)
             self.assertEqual(ask.call_count, 2)
             self.assertLess(len(ask.call_args_list[1].args[0]), len(ask.call_args_list[0].args[0]))
 
@@ -210,7 +211,7 @@ class Replies(unittest.TestCase):
                     raise errors[ask.call_count - 1]
 
                 ask.side_effect = run
-                self.assertEqual(self.agent.answer("private", "Где?"), bot.UNAVAILABLE)
+                self.assertEqual(self.agent.answer("group", "Где?"), bot.UNAVAILABLE)
                 self.assertEqual([call.args[2] for call in ask.call_args_list], [25, 20])
 
     def test_successful_retry(self):
@@ -223,7 +224,7 @@ class Replies(unittest.TestCase):
                 self.agent, "ask_subq", side_effect=[bot.IncompleteAnswer("length"), (result, 100)]
             ),
         ):
-            self.assertIn("В музее.", self.agent.answer("private", "Где?"))
+            self.assertIn("В музее.", self.agent.answer("group", "Где?"))
             search.assert_called_once()
 
     def test_string_id_no_retry(self):
@@ -233,7 +234,7 @@ class Replies(unittest.TestCase):
             patch.object(bot, "search", return_value=rows) as search,
             patch.object(self.agent, "ask_subq", return_value=(result, 100)) as ask,
         ):
-            self.assertIn('/7"', self.agent.answer("private", "Где фонарь?"))
+            self.assertIn('/7"', self.agent.answer("group", "Где фонарь?"))
             self.assertEqual((search.call_count, ask.call_count), (1, 1))
 
     def test_repair_uses_existing_evidence(self):
@@ -256,7 +257,7 @@ class Replies(unittest.TestCase):
                     self.agent, "ask_subq", side_effect=[(bad, 100), (result, 100)]
                 ) as ask,
             ):
-                self.assertIn("В шкафу.", self.agent.answer("private", "Где фонарь?"))
+                self.assertIn("В шкафу.", self.agent.answer("group", "Где фонарь?"))
                 search.assert_called_once()
                 self.assertEqual(ask.call_count, 2)
                 self.assertEqual(ask.call_args.args[1]["messages"][0]["message_id"], 1)
@@ -267,7 +268,7 @@ class Replies(unittest.TestCase):
             patch.object(bot, "search", return_value=[dict(message_id=7, body="Тест")]) as search,
             patch.object(self.agent, "ask_subq", return_value=(bad, 100)) as ask,
         ):
-            self.assertEqual(self.agent.answer("private", "Где?"), bot.UNAVAILABLE)
+            self.assertEqual(self.agent.answer("group", "Где?"), bot.UNAVAILABLE)
             self.assertEqual((search.call_count, ask.call_count), (1, 2))
 
     def test_typing(self):
@@ -402,6 +403,7 @@ class Replies(unittest.TestCase):
                         f"probe mode={mode} elapsed={time.monotonic() - started:.2f}s", flush=True
                     )
 
+        self.agent.__dict__.pop("_select_sources", None)
         with (
             patch.object(bot, "search", search),
             patch.object(bot, "read_message", return_value=None),
@@ -417,23 +419,18 @@ class Replies(unittest.TestCase):
             self.assertNotEqual(result, bot.UNAVAILABLE, "No answer received from SubQ")
         for word in ("музе", "19:30", "двор", '/3"', '/4"'):
             self.assertIn(word, result.lower())
-        if mode == "private":
-            self.assertNotRegex(result, "Лена|Олег|Нина|<details>")
-        else:
-            for word in ("Лена", "Нина", "<details>"):
-                self.assertIn(word, result)
+        for word in ("Лена", "Нина", "<details>"):
+            self.assertIn(word, result)
 
     def test_discussion(self):
-        for mode in ("group", "private"):
-            with self.subTest(mode=mode):
-                self.discussion(mode)
+        self.discussion("group")
 
     @unittest.skipUnless(os.getenv("RUN_SUBQ_TEST") == "1", "requires live SubQ opt-in")
     def test_live(self):
         self.agent.key = os.environ["SUBQ_API_KEY"]
         self.agent.reasoning_effort = os.getenv("SUBQ_REASONING_EFFORT", "low")
         probe = os.getenv("SUBQ_PROBE") == "1"
-        modes = ("group", "private", "private", "group") if probe else ("private", "group")
+        modes = ("group",) * (4 if probe else 2)
         for sample, mode in enumerate(modes, 1):
             with self.subTest(sample=sample, mode=mode):
                 print(f"sample={sample} mode={mode} probe={probe}", flush=True)

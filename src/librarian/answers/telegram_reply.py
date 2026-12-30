@@ -304,6 +304,9 @@ class TelegramReplies:
     def memory(self):
         return DialogueMemory()
 
+    def _select_sources(self, planner, request, remaining):
+        return self.ask_subq(planner, request, min(15, remaining), max_tokens=1200)[0]
+
     def answer(self, mode, question, update_id=None, *, deadline=None, turn=None):
         if mode == "private" and question == "/ping":
             return "Проверка пройдена. Ответы в личных сообщениях работают."
@@ -392,7 +395,11 @@ class TelegramReplies:
             # Search the title alone so filler words cannot suppress the lexical hit.
             # The model still sees the complete resolved question.
             query = focus
-        chat_allowed, topics = True, []
+        chat_allowed, topics = mode == "group", []
+        if not chat_allowed and not enabled:
+            return (
+                "В личных сообщениях доступны только официальные источники. Сейчас они отключены."
+            )
         public_requested = public_failed = False
         history_required = bool(fixed_period[0] or conversation.HISTORY_REQUEST.search(original))
         official_required = bool(routing.OFFICIAL_REQUEST.search(original))
@@ -410,9 +417,7 @@ class TelegramReplies:
                     return failure
                 attempts += 1
                 try:
-                    selection, _ = self.ask_subq(
-                        planner, request, min(15, remaining), max_tokens=1200
-                    )
+                    selection = self._select_sources(planner, request, remaining)
                     if time.monotonic() >= deadline:
                         return failure
                     if mode == "private":
@@ -495,7 +500,7 @@ class TelegramReplies:
                         return routing.FAILED if laws is None else routing.MISSING
                 topics = []
                 step = {"query": query, "since": since, "until": until}
-            elif kind == "get_message":
+            elif kind == "get_message" and chat_allowed:
                 reference = str(action["message"]).strip()
                 if len(reads) >= 2 or reference in reads:
                     raise ValueError("Invalid or repeated lookup")
