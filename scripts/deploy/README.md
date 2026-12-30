@@ -122,3 +122,30 @@ checks the active SHA and restarts only the bot if needed for socket discovery.
 It then sends one explicitly labeled synthetic warning from the running container
 to the existing private recipient. Confirmation means the Telegram API accepted
 the message. It does not confirm that the recipient read it.
+
+## Bot health
+
+After the approved release passes CI, install with
+`./scripts/deploy/Knowledge.command --health-only "$(git rev-parse HEAD)"`.
+This mode checks the deployed SHA, enables the timer and runs a first check.
+It uses the same operator and private Telegram pairing as backup alerts.
+Inspect `systemctl is-active chat-health.timer` and
+`cat /run/chat-bot-health.json`. To stop checks, use
+`sudo systemctl disable --now chat-health.timer`.
+
+Every minute the privileged preflight checks for one running production
+bot, excluding one-off jobs. Inside the container it runs a read-only SQL
+probe and sends a fixed synthetic phrase to Nym and MiniLM. It checks the
+collector's last successful Telegram poll (including empty batches), storage
+errors and delivery or generation workers older than 90 seconds. A quiet
+group is healthy. Each Docker call has a timeout. No message text, raw
+Docker output or user IDs are sent to the operator.
+
+The unprivileged reporter groups failures after three consecutive bad
+samples per component. It sends a new summary on changes and a recovery
+notice after two successful checks of the affected components and a healthy
+overall result. Unknown dependencies cannot clear an incident. Failed sends
+retry on the next timer run while the condition persists. State persists in
+`/var/lib/chat-health/incidents.json`. This does not test paid generation,
+Telegram delivery to the group or a complete VPS outage. Keep the external
+availability check independent of the host.

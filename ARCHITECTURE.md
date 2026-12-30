@@ -27,6 +27,19 @@ outside Git and Docker. Runtime ledgers and checkpoints stay in `.bot-data/`.
 | Persistence | [settings.py](src/librarian/settings.py) reads configuration. [database.py](src/librarian/storage/database.py) provides PostgreSQL access. [db/](db/) holds schema, fixtures, migrations and SQL checks. [withdrawals.py](src/librarian/privacy/withdrawals.py) records participant choices and reconciles stored data. |
 | Operations | [scripts/](scripts/) contains export inspection, archive import and opt-in public-source evaluations. [tests/](tests/) contains regression tests. [CI](.github/workflows/ci.yml) runs checks on code, containers and the database. |
 
+## Collector health
+
+The [collector](src/librarian/telegram/telegram_collect.py) records monotonic
+poll and storage times, write status and the oldest pending request in
+`collector-health.json` in the data directory. No message content, IDs or
+credentials enter this file. Generation and delivery futures are tracked
+separately. A [VPS timer](scripts/deploy/chat-health.timer) checks Docker
+and runs the [local probe](src/librarian/telegram/health.py) inside the bot.
+The privileged probe saves only timestamped health flags under `/run`.
+The [reporter](scripts/deploy/bot_health.py) runs as the paired operator
+without Docker privileges and persists incident transitions under
+`/var/lib/chat-health`. Alerts use the existing backup notifier.
+
 ## From Telegram to an answer
 
 ### Ingestion and edits

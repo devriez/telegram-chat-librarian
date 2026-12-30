@@ -526,7 +526,7 @@ or `python -m scripts.<area>.<module>`. No editable installation is required.
 
 | Directory | Responsibility |
 | --- | --- |
-| [telegram](src/librarian/telegram/) | Polling, edits, onboarding and participant controls |
+| [telegram](src/librarian/telegram/) | Polling, collector health, edits, onboarding and participant controls |
 | [answers](src/librarian/answers/) and [dialogue](src/librarian/dialogue/) | Group agent, reply branches, evidence checks and Telegram rendering |
 | [privacy](src/librarian/privacy/) | Local masking, contextual noun checks and withdrawals |
 | [retrieval](src/librarian/retrieval/) and [glossary](src/librarian/glossary/) | Chat search, Russian dates, normalization and local MCP tools |
@@ -551,6 +551,11 @@ confirm that only one Telegram collector is running.
 ```sh
 docker compose --env-file .env.vps -f compose.vps.yaml --profile live config --quiet
 ```
+
+[VPS health monitoring](scripts/deploy/README.md#bot-health) checks the
+collector, Telegram polling, requests, database and both local models every
+minute. The paired backup bot reports persistent failures and recovery.
+No paid API call or additional Telegram poller is involved.
 
 ## Project resources
 

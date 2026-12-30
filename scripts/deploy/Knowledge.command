@@ -6,6 +6,7 @@ scripts=(voyage_alert.py ../../src/librarian/usage/budget_alerts.py)
 triggers=(chat-voyage-alert.path)
 activity_units=(chat-activity.socket chat-activity@.service)
 check=
+health=
 case "${1:-}" in
   --activity-only|--activity-check)
     units=("${activity_units[@]}")
@@ -16,6 +17,13 @@ case "${1:-}" in
         check=$2
         scripts+=(check-activity.sh)
     fi
+    ;;
+  --health-only)
+    [[ ${2:-} =~ ^[0-9a-f]{40}$ ]] || exit 2
+    health=$2
+    units=(chat-health.service chat-health.timer)
+    scripts=(bot_health.py)
+    triggers=(chat-health.timer)
     ;;
   --voyage-only) ;;
   "")
@@ -54,8 +62,18 @@ if [[ ${triggers[0]} == chat-voyage-alert.path && -f /etc/systemd/system/chat-vo
     rm -f /etc/systemd/system/chat-voyage-alert.timer
 fi
 systemctl daemon-reload
+if [[ -n \"$health\" ]]; then
+    systemctl start chat-deploy.service
+    test \"\$(cat /var/lib/chat-deploy/current)\" = \"$health\"
+fi
 systemctl enable --now ${triggers[*]}
 systemctl is-active ${triggers[*]}
+if [[ -n \"$health\" ]]; then
+    systemctl start chat-health.service
+    cat /run/chat-bot-health.json
+    echo
+    echo Health monitor active for $health
+fi
 echo Active release:
 cat /var/lib/chat-deploy/current
 echo

@@ -6,6 +6,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Added
 
+- Notify the paired VPS operator of persistent collector, polling, request, database and local model failures and recovery.
+
 - Use the paired backup and Voyage bot for private activity alerts at 10 questions in 10 minutes or 30 and 100 in 24 hours per user, with SubQ tokens and estimated spend. No user quota applies.
 
 - Check Voyage usage after each request without idle polling. Send private VPS Telegram alerts at 80%, 95% and 100% of the local Voyage limit. Count reported tokens without reserving the full context for each input.

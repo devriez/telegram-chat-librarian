@@ -18,6 +18,7 @@ from src.librarian.privacy.redaction import RULE_REVISION, RedactionError
 from src.librarian.privacy.withdrawals import author_digest
 from src.librarian.settings import DATA_DIR, ROOT, group_id, setting
 from src.librarian.storage.database import psql
+from src.librarian.telegram.health import Progress
 from src.librarian.usage import activity
 
 
@@ -39,11 +40,11 @@ def author_secret() -> bytes:
     return key
 
 
-def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None):
+def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None) -> bool:
     message = update.get("edited_message") or update.get("message") or {}
     chat = message.get("chat", {})
     if chat.get("id") != chat_id or chat.get("type") not in {"group", "supergroup"}:
-        return
+        return False
     body = message.get("text") or message.get("caption")
     # Route mentions before redaction removes the bot handle. Never index a question.
     if (
@@ -54,7 +55,7 @@ def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None):
         body = ""
     if not body or not body.strip():
         if "edited_message" not in update:
-            return
+            return False
         body = ""
     sender = message.get("sender_chat") or message.get("from", {})
     author = sender.get("id")
@@ -62,7 +63,7 @@ def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None):
     if author is not None:
         author_key = author_digest(secret, chat_id, author)
         if cutoffs and not withdrawals.permits(cutoffs, author_key, message["date"]):
-            return
+            return False
     row = {
         "chat_id": chat_id,
         "message_id": message["message_id"],
@@ -77,7 +78,7 @@ def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None):
     }
     if not body:
         _write(row, "empty")
-        return
+        return True
     if "edited_message" in update:
         # Invalidate the old version even if inference hangs or the process crashes.
         _write(row, "pending")
@@ -86,11 +87,12 @@ def store_message(update, chat_id, secret: bytes, *, username="", cutoffs=None):
     except RedactionError:
         _write(row, "failed")
         print("Message withheld after redaction failure.", flush=True)
-        return
+        return True
     if result.searchable:
         _write(row, "clean", result.masked, result.searchable)
     else:
         _write(row, "empty")
+    return True
 
 
 def _write(row, status, body="", search_body=""):
@@ -160,6 +162,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
 
     activity_path = DATA_DIR / "activity.sqlite3"
     activity.cleanup(activity_path, cutoffs)
+    progress = Progress(DATA_DIR / "collector-health.json")
     replies = None
     if answer:
         from src.librarian.answers.universal_agent import UniversalAgent
@@ -167,6 +170,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
         psql((ROOT / "db/migrations/05-telegram-replies.sql").read_text())
         activity_socket = DATA_DIR / "activity.sock"
         replies = UniversalAgent(token, chat_id, setting)
+        replies.progress = progress
         if activity_socket.is_socket():
             replies.activity = activity.Activity(
                 activity_path,
@@ -241,6 +245,9 @@ def collect(chat_id, *, answer=False, embeddings=False):
         try:
             with urlopen(request, timeout=35) as response:
                 updates = json.load(response)["result"]
+                if not isinstance(updates, list):
+                    raise ValueError("Invalid Telegram update batch")
+            progress.polled()
         except HTTPError as error:
             if error.code == 409:
                 raise SystemExit(
@@ -279,8 +286,10 @@ def collect(chat_id, *, answer=False, embeddings=False):
                 ):
                     offset = update["update_id"] + 1
                     continue
-                store_message(update, chat_id, secret, username=username, cutoffs=cutoffs)
+                if store_message(update, chat_id, secret, username=username, cutoffs=cutoffs):
+                    progress.storage(True)
             except (OSError, subprocess.CalledProcessError):
+                progress.storage(False)
                 print("Postgres write failed. Retrying unconfirmed updates in 5s.", flush=True)
                 time.sleep(5)
                 break

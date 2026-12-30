@@ -1,0 +1,15 @@
+[Unit]
+Description=Check the group bot and notify the paired operator
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=@OPERATOR@
+StateDirectory=chat-health
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=90
+PrivateTmp=yes
+NoNewPrivileges=yes
+ExecStartPre=+/usr/bin/python3 -I /usr/local/lib/chat-knowledge/bot_health.py --probe
+ExecStart=/usr/bin/python3 -I /usr/local/lib/chat-knowledge/bot_health.py

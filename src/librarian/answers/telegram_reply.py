@@ -50,6 +50,7 @@ from src.librarian.retrieval.history_dates import history_query
 from src.librarian.retrieval.semantic_search import read_message, search, validate_search
 from src.librarian.settings import DATA_DIR
 from src.librarian.storage.database import psql
+from src.librarian.telegram.health import Progress
 from src.librarian.usage import subq_usage
 from src.librarian.usage.activity import Activity, Ticket
 
@@ -247,6 +248,7 @@ def complete_subq(key, scope, effort, instructions, context, timeout, max_tokens
 class TelegramReplies:
     usage_scope = "bot"
     activity: Activity | None = None
+    progress: Progress | None = None
 
     def __init__(self, token, chat_id, setting):
         self.token = token
@@ -755,6 +757,8 @@ class TelegramReplies:
                                 del self._tails[key]
 
                     future.add_done_callback(release)
+                    if self.progress:
+                        self.progress.track(future)
                 except BaseException:
                     done.set()
                     raise
@@ -823,6 +827,8 @@ class TelegramReplies:
                 deadline=deadline,
                 turn=turn,
             )
+            if self.progress:
+                self.progress.track(future)
             # A timed-out worker may still settle a charge after delivery.
             if ticket and self.activity:
                 future.add_done_callback(lambda _: self.activity.finish(ticket, usage))

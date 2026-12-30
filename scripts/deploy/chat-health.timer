@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the group bot once a minute
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
