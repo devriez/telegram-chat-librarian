@@ -166,6 +166,7 @@ class UniversalAgent(TelegramReplies):
             return UNAVAILABLE
 
     def group_answer(self, question: str, turn: Turn, deadline: float) -> str:
+        source = self.preview.source if self.preview else self.chat_id
         masked = clean(question)
         if not masked.searchable:
             return "Уточните тему вопроса без личных данных."
@@ -223,9 +224,10 @@ class UniversalAgent(TelegramReplies):
             context["messages"].append(entry)
 
         def read(mid):
-            add(read_message(self.chat_id, str(mid), include_author=True), mid)
+            add(read_message(source, str(mid), include_author=True), mid)
 
-        if turn.quoted_id:
+        # Test-group message numbers have no meaning in the archive.
+        if turn.quoted_id and not self.preview:
             read(turn.quoted_id)
             if turn.quoted_id in rows:
                 context["quoted_message"] = label(turn.quoted_id)
@@ -257,7 +259,7 @@ class UniversalAgent(TelegramReplies):
                     raise IncompleteAnswer(REPHRASE)
 
                 def local():
-                    return search(self.chat_id, query, *period, hybrid=True, include_authors=True)
+                    return search(source, query, *period, hybrid=True, include_authors=True)
 
             if ids is not None:
                 if public or not self.knowledge_enabled:
@@ -470,8 +472,8 @@ class UniversalAgent(TelegramReplies):
                             result,
                             "group",
                             set(rows),
-                            self.chat_id,
-                            self.public_username,
+                            source,
+                            "" if self.preview else self.public_username,
                             authors={
                                 i: r.get("author_name") or "" for i, r in rows.items() if i > 0
                             },

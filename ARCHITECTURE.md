@@ -5,6 +5,15 @@ history. It can also search a separate collection of German laws and agency
 guidance. The [runtime diagram](README.md#architecture) shows service connections.
 Use this map to find the code behind each step.
 
+The optional [archive preview](src/librarian/telegram/archive_preview.py)
+binds one closed test destination to one signed archive at startup. The
+collector replays archive withdrawals before polling. TelegramReplies checks
+the owner and member count before answering and sending. UniversalAgent uses
+the archive ID for search, related reads and citations, ignoring destination
+quote IDs. Confirmed deletions and opt-outs also purge archive history using
+a separate author digest. Ingestion and conversation keys remain local to the
+destination. Private requests have no archive route.
+
 ## Repository map
 
 Application modules use the `src.librarian` package from the project root

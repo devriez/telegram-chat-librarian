@@ -36,6 +36,7 @@ before use with real data.
 | TG-06 | Implemented | Offer a direct link for a public group or a join request requiring approval for a closed group. Explain restricted access to private sources. If no valid invitation is available, omit the button. |
 | TG-07 | Implemented | Route group questions with SubQ. Allow a complete simple answer in one call without search. For sourced turns retrieve fresh chat evidence, enabled public sources or both. For ordinary group questions with no useful evidence, allow clarification or discussion. Separate reasoning from sourced facts. Never use free conversation to fill an explicit history miss, official-source miss, private answer or failed search. |
 | TG-08 | Implemented | Let the model handle everyday arithmetic directly. Simple calculations on user-supplied values can finish in one call. Share the five-call SubQ limit and 45-second deadline with retrieval and answer generation. |
+| TG-09 | Implemented | In optional [archive preview](tests/test_archive_preview.py), restrict answers to the creator in a closed group of two including the bot. Recheck before delivery. Bind retrieval and links to the approved archive, keep private access closed and apply confirmed deletions to archive history. |
 
 [Conversation tests](tests/test_conversation.py) · [Routing tests](tests/test_knowledge.py) · [Dialogue tests](tests/test_dialogue.py) · [Menu tests](tests/test_menu.py) · [Reply tests](tests/test_replies.py)
 

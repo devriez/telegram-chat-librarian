@@ -50,6 +50,7 @@ from src.librarian.retrieval.history_dates import history_query
 from src.librarian.retrieval.semantic_search import read_message, search, validate_search
 from src.librarian.settings import DATA_DIR
 from src.librarian.storage.database import psql
+from src.librarian.telegram.archive_preview import ArchivePreview
 from src.librarian.telegram.health import Progress
 from src.librarian.usage import subq_usage
 from src.librarian.usage.activity import Activity, Ticket
@@ -246,11 +247,13 @@ def complete_subq(key, scope, effort, instructions, context, timeout, max_tokens
 
 
 class TelegramReplies:
+    preview: ArchivePreview | None = None
     usage_scope = "bot"
     activity: Activity | None = None
     progress: Progress | None = None
 
-    def __init__(self, token, chat_id, setting):
+    def __init__(self, token, chat_id, setting, *, preview: ArchivePreview | None = None):
+        self.preview = preview
         self.token = token
         self.chat_id = chat_id
         self.knowledge_enabled = setting("KNOWLEDGE_ENABLED") == "1"
@@ -271,7 +274,9 @@ class TelegramReplies:
         self.public_username = username if re.fullmatch(r"[A-Za-z0-9_]+", username) else ""
 
         self.group_url = f"https://t.me/{self.public_username}" if self.public_username else None
-        if self.private_enabled and not self.public_username:
+        if self.preview:
+            self.group_url = None
+        elif self.private_enabled and not self.public_username:
             try:
                 self.group_url = approval_link(token, chat_id, self.bot_id, DATA_DIR)
                 print("Group join requests enabled.", flush=True)
@@ -809,6 +814,11 @@ class TelegramReplies:
             if done is not None:
                 done.set()
             return
+        preview = self.preview if mode == "group" else None
+        if preview and not preview.permits(telegram, self.token, update["message"]):
+            if done is not None:
+                done.set()
+            return
         key = conversation_key(update["message"]) if "from" in update["message"] else None
         turn = Turn()
         if key:
@@ -882,6 +892,11 @@ class TelegramReplies:
                     failed = True
                     return
                 if mode == "group":
+                    if preview:
+                        if not preview.permits(telegram, self.token, message):
+                            failed = True
+                            return
+                        payload["protect_content"] = True
                     del payload["text"], payload["parse_mode"], payload["link_preview_options"]
                     payload["rich_message"] = {"html": answer}
                     if self.private_enabled:

@@ -4,6 +4,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ## Unreleased
 
+- Allow the owner of an isolated test group to preview one authorized archive with source links.
+
 ### Security
 
 - Prevent private questions from reaching group history when official sources are disabled.

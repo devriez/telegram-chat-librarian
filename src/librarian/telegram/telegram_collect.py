@@ -18,6 +18,7 @@ from src.librarian.privacy.redaction import RULE_REVISION, RedactionError
 from src.librarian.privacy.withdrawals import author_digest
 from src.librarian.settings import DATA_DIR, ROOT, group_id, setting
 from src.librarian.storage.database import psql
+from src.librarian.telegram.archive_preview import ArchivePreview
 from src.librarian.telegram.health import Progress
 from src.librarian.usage import activity
 
@@ -162,6 +163,11 @@ def collect(chat_id, *, answer=False, embeddings=False):
 
     activity_path = DATA_DIR / "activity.sqlite3"
     activity.cleanup(activity_path, cutoffs)
+    preview = ArchivePreview.load(DATA_DIR, chat_id) if answer else None
+    if preview:
+        with withdrawals.ledger(DATA_DIR, preview.source, secret) as exclusions:
+            if exclusions:
+                psql(withdrawals.purge_sql(preview.source, exclusions))
     progress = Progress(DATA_DIR / "collector-health.json")
     replies = None
     if answer:
@@ -169,7 +175,9 @@ def collect(chat_id, *, answer=False, embeddings=False):
 
         psql((ROOT / "db/migrations/05-telegram-replies.sql").read_text())
         activity_socket = DATA_DIR / "activity.sock"
-        replies = UniversalAgent(token, chat_id, setting)
+        replies = UniversalAgent(token, chat_id, setting, preview=preview)
+        if preview:
+            print("Owner-only archive preview enabled.", flush=True)
         replies.progress = progress
         if activity_socket.is_socket():
             replies.activity = activity.Activity(
@@ -189,6 +197,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
         chat_id,
         secret,
         replies.username if replies else telegram(token, "getMe", {})["username"],
+        archive=preview.source if preview else None,
         private=bool(replies and replies.private_enabled),
         answers=answer,
         activity_alerts=bool(replies and replies.activity),
@@ -205,16 +214,25 @@ def collect(chat_id, *, answer=False, embeddings=False):
 
         Thread(target=schedule, args=(chat_id,), name="glossary", daemon=True).start()
 
-    def change(key, cutoff, mode):
+    def change(key, cutoff, mode, *, archive_key=None):
         nonlocal cutoffs
         from contextlib import nullcontext
 
         from src.librarian.glossary import dictionary
 
         with replies.delivery_lock if replies else nullcontext():
+            if replies:
+                replies.invalidate()
+            if preview and archive_key and mode in ("out", "del"):
+                # The archive is static. Preserve any independent pause on its live group.
+                try:
+                    with withdrawals.ledger(
+                        DATA_DIR, preview.source, secret, (archive_key, cutoff, "del")
+                    ) as exclusions:
+                        psql(withdrawals.purge_sql(preview.source, exclusions))
+                except (OSError, ValueError, subprocess.CalledProcessError):
+                    raise SystemExit("Archive privacy cleanup pending.") from None
             with withdrawals.ledger(DATA_DIR, chat_id, secret, (key, cutoff, mode)) as cutoffs:
-                if replies:
-                    replies.invalidate()
                 if replies and replies.activity:
                     replies.activity.forget(key)
                 else:

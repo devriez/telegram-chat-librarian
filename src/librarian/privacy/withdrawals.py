@@ -128,7 +128,15 @@ def reconcile(db, chat: int, cutoffs: dict):
 
 
 def command(
-    message: dict, chat: int, secret: bytes, username: str, change, cutoffs: dict, *, confirm=None
+    message: dict,
+    chat: int,
+    secret: bytes,
+    username: str,
+    change,
+    cutoffs: dict,
+    *,
+    confirm=None,
+    archive: int | None = None,
 ) -> str | None:
     text = message.get("text", "").strip()
     match = re.fullmatch(
@@ -176,6 +184,8 @@ def command(
     def token(ts):
         # Bind the confirmation to both the action and the previous state.
         payload = f"privacy:{key}:{mode}:{ts}:{until}:{paused}".encode()
+        if archive is not None:
+            payload += f":archive:{archive}".encode()
         return hmac.digest(secret, payload, "sha256").hex()[:16]
 
     if name in actions:
@@ -193,6 +203,8 @@ def command(
             "out": "Удалить вашу историю из базы бота, её векторы и связанные данные словаря и отключить обработку ваших сообщений и вопросов до /optin?",
             "in": "Возобновить обработку новых сообщений и вопросов? Бот сможет передавать обезличенные фрагменты ИИ. История и сообщения за время отказа останутся исключены.",
         }[mode]
+        if archive is not None and mode in ("out", "del"):
+            prompt += " Удаление затронет и ваши сообщения в подключённом архиве."
         prompt += " Оригиналы в Telegram сохраняются."
         code = f"{mode}_{now}_{token(now)}"
         if confirm:
@@ -206,7 +218,10 @@ def command(
         or not hmac.compare_digest(match[3], token(match[2]))
     ):
         return "Подтверждение недействительно. Начните заново через /privacy."
-    change(key, sent, mode)
+    if archive is not None and mode in ("out", "del"):
+        change(key, sent, mode, archive_key=author_digest(secret, archive, user))
+    else:
+        change(key, sent, mode)
     if mode == "in":
         return "Обработка включена со следующей секунды. Старые сообщения и сообщения за время отказа не восстановятся."
     return (

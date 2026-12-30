@@ -48,9 +48,11 @@ class Menu:
         private=False,
         answers=True,
         activity_alerts=False,
+        archive: int | None = None,
     ):
         self.api = api
         self.chat = chat
+        self.archive = archive
         self.secret = secret
         self.username = username
         self.private = private
@@ -173,6 +175,7 @@ class Menu:
                 change,
                 cutoffs,
                 confirm=confirm,
+                archive=self.archive,
             )
             if not body:
                 return True

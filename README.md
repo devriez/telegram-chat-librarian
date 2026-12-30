@@ -289,6 +289,23 @@ of inactivity invalidates the pending button. Open `/privacy` to start again.
 Menu interactions bypass indexing and model calls. If registration fails, check
 the collector log and use the slash commands directly.
 
+## Owner-only archive preview
+
+For an isolated test, place a mode 0600 file named `archive-preview.json` in
+the bot data directory and restart the bot. For example, use
+`{"destination":-100123,"source":-100456}` with the configured closed test
+group as destination and one authorized searchable archive as source. Check
+the signed archive ledger before enabling its source. Remove the file and
+restart to end preview. Disable the archive source separately if needed.
+
+Only the group creator can ask while the group contains just the creator and
+the bot. The bot checks access again before sending. Keep the group closed.
+Membership checks cannot recall past answers or prevent a join during delivery.
+Group lookups and citations use only the archive. Collection stays in the test
+group. Private questions remain public-only and receive no group invitation.
+During preview confirmed deletions and opt-outs also remove that sender's
+historical messages in the archive. The live pause applies to the test group.
+
 ## Participant privacy
 
 Send commands in a private chat with the bot, even when private answers
