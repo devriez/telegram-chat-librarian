@@ -104,7 +104,7 @@ same revision and reject mismatches.
 
 [UniversalAgent](src/librarian/answers/universal_agent.py) overrides group answers only. The collector
 instantiates this subclass of TelegramReplies. It presents the same policy on
-each step and lets SubQ select a chat query, a scoped read, an official topic
+each step and lets SubQ select a chat lookup, a scoped read, an official topic
 lookup or a final answer. It reuses the answer transport,
 budget ledger, masked dialogue, temporary IDs and evidence checks. The search_both action
 validates both arguments before starting concurrent retrieval through the
@@ -113,6 +113,14 @@ one public lookup. Two empty chat searches with no other evidence end the
 loop early. A failed public lookup can leave a cited chat answer with a
 notice about the missing source.
 
+For the first chat lookup C uses the cleaned original question or its
+masked follow-up with the resolved subject. SubQ chooses the second query
+when the first results are empty or insufficient. A premature no_answer
+or common wording indicating a missing detail prompts a retry within the
+shared call budget. Reordered or punctuation-only duplicates do not count.
+The two searches share 20 sources. Direct matches on retry can replace
+related neighbors without reassigning temporary labels. Attempt numbers
+and hit counts are logged without query or evidence text.
 C records completed chat queries before emitting the standard history miss.
 An early no_answer on an ordinary group turn triggers local retrieval. Resolved
 follow-ups supply the masked subject. A small text guard catches common

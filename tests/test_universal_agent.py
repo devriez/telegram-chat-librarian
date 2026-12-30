@@ -109,9 +109,12 @@ class AgentTests(TestCase):
 
     def test_duplicate_search_is_not_a_retry(self):
         self.search.return_value = []
-        result = self.run_case(SEARCH, dict(SEARCH, query="БИЛЕТ!"), dict(SEARCH, query="вход"))
+        result = self.run_case(
+            SEARCH, dict(SEARCH, query="БИЛЕТ!"), dict(SEARCH, query="вход"), question="Билет?"
+        )
         self.assertEqual(result, agent.NO_ANSWER)
         self.assertEqual(self.search.call_count, 2)
+        self.assertEqual(self.search.call_args.args[1], "вход")
 
     def test_invalid_mixed_topics_never_start_search(self):
         self.run_case(*([dict(action="search_both", query="билет", topics=[999])] * 5))
@@ -325,6 +328,80 @@ class AgentTests(TestCase):
         self.assertIn("/814", result)
         self.assertEqual(
             self.search.call_args.args,
-            (-100123, "билет", "2026-03-10T00:00:00+01:00", "2026-03-11T00:00:00+01:00"),
+            (
+                -100123,
+                "Что писали 10 марта 2026 про билет?",
+                "2026-03-10T00:00:00+01:00",
+                "2026-03-11T00:00:00+01:00",
+            ),
         )
         self.assertEqual(len(self.ask.call_args.args[1]["messages"]), 1)
+
+    def test_full_question_precedes_model_terms(self):
+        question = "До скольких можно оставить вещи на выставке «Латунный парус» и сколько стоит жетон по данным чата? Приложи ссылку."
+        self.search.return_value = [
+            dict(message_id=80, body="Камера хранения работает до 19:35. Жетон стоит 11 евро.")
+        ]
+        answer = self.run_case(
+            dict(SEARCH, query="Латунный парус оставить вещи жетон"),
+            reply("До 19:35, жетон стоит 11 евро.", 1),
+            question=question,
+        )
+        self.search.assert_called_once_with(
+            -100123, question, None, None, hybrid=True, include_authors=True
+        )
+        self.assertIn("/80", answer)
+
+    def test_rephrase_empty_or_insufficient_evidence(self):
+        question = "Сколько стоит вход на выставку «Парус»?"
+        for first, miss in [
+            ([], dict(action="no_answer")),
+            ([dict(message_id=70, body="Открылась выставка.")], dict(action="no_answer")),
+            ([dict(message_id=70, body="Открылась выставка.")], reply("Цена не указана.", 1)),
+            ([dict(message_id=70, body="Открылась выставка.")], reply(agent.NO_ANSWER)),
+        ]:
+            with self.subTest(first=first, miss=miss):
+                self.search.reset_mock()
+                self.search.side_effect = [first, [ROW]]
+                answer = self.run_case(
+                    dict(action="search_chat"),
+                    miss,
+                    dict(SEARCH, query="Парус"),
+                    reply("Вход стоит 10 евро.", len(first) + 1),
+                    question=question,
+                )
+                self.assertEqual(
+                    [c.args[1] for c in self.search.call_args_list], [question, "Парус"]
+                )
+                self.assertIn(agent.REPHRASE, str(self.ask.call_args.args[1]["steps"]))
+                self.assertIn("/814", answer)
+
+    def test_retry_uses_same_scope_and_masking(self):
+        question = "Что писали 10 марта 2026 про билет?"
+        self.clean.side_effect = lambda text: CleanText(
+            text.replace("PRIVATE", "[PII]"), text.replace("PRIVATE", "").strip()
+        )
+        self.search.side_effect = [[], []]
+        result = self.run_case(
+            SEARCH, dict(SEARCH, query="PRIVATE вход"), question=question + " PRIVATE"
+        )
+        self.assertEqual(result, agent.NO_ANSWER)
+        a, b = self.search.call_args_list
+        self.assertEqual(a.args[1], question)
+        self.assertEqual(b.args, (-100123, "вход", *a.args[2:]))
+        self.assertNotIn("PRIVATE", str(self.ask.call_args.args[1]))
+
+    def test_direct_retry_can_displace_a_neighbor(self):
+        self.search.side_effect = [
+            [dict(message_id=i, body="Завтра выставка.", related=i > 10) for i in range(1, 21)],
+            [dict(message_id=42, body="Вход стоит 10 евро.", related=False)],
+        ]
+        answer = self.run_case(SEARCH, dict(SEARCH, query="вход"), reply("Вход стоит 10 евро.", 21))
+        self.assertIn("/42", answer)
+        ids = [m["message_id"] for m in self.ask.call_args.args[1]["messages"]]
+        self.assertEqual(len(ids), 20)
+        self.assertNotIn(20, ids)
+
+    def test_retry_failure_does_not_claim_missing_history(self):
+        self.search.side_effect = [[ROW], OSError()]
+        self.assertEqual(self.run_case(SEARCH, dict(SEARCH, query="выставка")), agent.UNAVAILABLE)

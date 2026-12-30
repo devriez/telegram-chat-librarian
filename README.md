@@ -89,6 +89,12 @@ Conversation is open to any topic. The catalog only limits public retrieval.
 The same policy can answer in one call, search the group, retrieve enabled
 official topics, or request both together. The model handles arithmetic
 directly without an independent calculation check. It has no web access.
+For a group history lookup, the first query uses the original locally cleaned
+question, including the masked subject of a follow-up when available.
+If the results are empty or do not answer the question, SubQ is asked to
+retry once with a distinctive title or a short alternative phrase. Both
+searches keep the same group and time boundaries. A direct retry match can
+replace a related neighbor within the shared 20-source limit.
 The bot verifies source IDs against current evidence and builds links locally.
 A masked answer can be rephrased once. All steps share the five-call SubQ
 limit and 45-second deadline. Private answers keep their existing access

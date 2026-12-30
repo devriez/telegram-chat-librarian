@@ -33,19 +33,21 @@ question — запрос. dialogue содержит предыдущие реп
 ответь сразу: {"action":"answer","text":"ответ","ids":[]}. Учитывай поправки.
 Не добавляй вымышленные личные обстоятельства, адреса, даты или имена.
 Для конкретного предмета, события, названия клуба или опыта группы ищи даже
-без слова «чат». В уточнении восстанови предмет из dialogue и включи его в query.
-Например, «Куда сложить флажки для эстафеты?» требует поиска по «флажки эстафета».
-{"action":"search_chat","query":"отличительные слова темы"}
+без слова «чат». Первый поиск в чате: {"action":"search_chat"}.
+Бот сам ищет по исходному вопросу с учётом темы уточнения.
 Для официальных правил и документов выбери 1–3 точных номера тем из каталога.
 Если просят ссылку на закон, выполни поиск и укажи ids. Ссылки добавит бот,
 не пиши URL и не заканчивай ответ вводной фразой перед ссылкой.
 {"action":"search_law","topics":[1]}
-Если нужны обе стороны, сразу запроси их вместе. В query укажи только тему
-реплики, без слов про поиск, документы и задачу сравнения.
-{"action":"search_both","query":"тема обсуждения","topics":[1]}
+Если нужны обе стороны, сразу запроси их вместе: {"action":"search_both","topics":[1]}.
 Номер 1 в примерах замени подходящим. Официальный поиск возможен один раз.
 {"action":"get_message","message":1} — прочитай известный номер родителя.
-Если нужного факта нет, перефразируй запрос в чате один раз, затем остановись.
+После первого поиска проверь, есть ли в messages ответ именно на заданный вопрос.
+Если ничего не найдено ИЛИ найдены сообщения по теме, но нужного факта нет,
+обязательно повтори поиск один раз: {"action":"search_chat","query":"новые слова"}.
+Выбери 1–3 характерных слова. Предпочитай точное название из кавычек, редкий термин
+или организацию. Иначе используй синонимы. Не повторяй первый запрос.
+После второй попытки используй подтверждённые факты из обеих выдач.
 Сведения по похожим, но другим темам не подходят. Вопрос не доказывает факт.
 Только после поиска без подтверждения верни {"action":"no_answer"}.
 Не сообщай об отсутствии сведений в тексте ответа. На последнем шаге только ответ.
@@ -79,11 +81,20 @@ CHAT_MISS = re.compile(
 )
 
 
+MISSING_DETAIL = re.compile(r"\bне (?:указан|упомянут|назван|сообщён|сообщен|найден)\w*\b", re.I)
+REPHRASE = (
+    'Ответ не подтверждён. Верни {"action":"search_chat","query":"..."} '
+    "с другой формулировкой. Выбери 1–3 характерных слова или точное название."
+)
+
+
 def query_key(query: str) -> frozenset[str]:
     return frozenset(re.findall(r"\w+", query.casefold()))
 
 
 class UniversalAgent(TelegramReplies):
+    source_limit: int = 20
+
     def answer(self, mode, question, update_id=None, *, deadline=None, turn=None):
         if mode != "group":
             return super().answer(mode, question, update_id, deadline=deadline, turn=turn)
@@ -128,7 +139,7 @@ class UniversalAgent(TelegramReplies):
             return labels[mid]
 
         def add(row, mid):
-            if not row or mid in rows or len(rows) >= 20:
+            if not row or mid in rows or len(rows) >= self.source_limit:
                 return
             if mid > 0:
                 if f"@{self.username}".casefold() in row["body"].casefold():
@@ -170,12 +181,20 @@ class UniversalAgent(TelegramReplies):
             nonlocal public, public_failed
             local = None
             if query is not None:
-                if not isinstance(query, str) or not 0 < len(query) <= 512:
-                    raise IncompleteAnswer("invalid search")
-                query = clean(query).searchable
+                if not searches:
+                    # The model routes the first lookup but cannot shorten the user's question.
+                    query = masked.searchable
+                    if resolved != masked.masked:
+                        query = " ".join(resolved.replace("[PII]", " ").split())
+                else:
+                    if not isinstance(query, str) or not 0 < len(query) <= 512:
+                        raise IncompleteAnswer(REPHRASE)
+                    query = clean(query.replace("[PII]", " ")).searchable
                 key = query_key(query)
-                if not key or key in searches or len(searches) >= 2:
-                    raise IncompleteAnswer("use different terms or finish")
+                if len(searches) >= 2:
+                    raise IncompleteAnswer("finish using current evidence")
+                if not key or key in searches:
+                    raise IncompleteAnswer(REPHRASE)
 
                 def local():
                     return search(self.chat_id, query, *period, hybrid=True, include_authors=True)
@@ -191,6 +210,7 @@ class UniversalAgent(TelegramReplies):
             if query is not None:
                 searches.add(key)
                 context["steps"].append(dict(chat=query, hits=len(hits)))
+                print(f"Group search attempt={len(searches)} hits={len(hits)}", flush=True)
             if ids is not None:
                 public = True
                 public_failed = docs is None
@@ -199,6 +219,24 @@ class UniversalAgent(TelegramReplies):
                 )
                 for i, doc in enumerate(docs or [], 1):
                     add(doc, -i)
+            if query is not None and len(searches) == 2:
+                # A full first page can contain ten related replies. Prefer new
+                # direct matches over those neighbors without reusing citation IDs.
+                direct = {r["message_id"] for r in hits if not r.get("related")}
+                needed = len(rows) + len(direct - rows.keys()) - self.source_limit
+                if needed > 0:
+                    replaceable = [
+                        mid
+                        for mid, row in reversed(rows.items())
+                        if mid > 0 and row.get("related") and mid not in direct
+                    ]
+                    for mid in replaceable[:needed]:
+                        del rows[mid]
+                    context["messages"] = [
+                        entry
+                        for entry in context["messages"]
+                        if originals[entry["message_id"]] in rows
+                    ]
             for row in hits:
                 add(row, row["message_id"])
 
@@ -222,6 +260,17 @@ class UniversalAgent(TelegramReplies):
                         raise IncompleteAnswer(
                             "Каталог не ограничивает общение. Ответь по теме или поищи в чате."
                         )
+                    if (
+                        len(searches) == 1
+                        and rewrite_ids is None
+                        and remaining > 1
+                        and (
+                            not action.get("ids")
+                            or CHAT_MISS.search(text)
+                            or MISSING_DETAIL.search(text)
+                        )
+                    ):
+                        raise IncompleteAnswer(REPHRASE)
                     if not searches and CHAT_MISS.search(text):
                         if rewrite_ids is not None or public or official:
                             raise IncompleteAnswer("omit unsupported history claim")
@@ -262,13 +311,10 @@ class UniversalAgent(TelegramReplies):
                         and len(searches) < 2
                         and remaining > 1
                     ):
-                        alternative = resolved.replace("[PII]", " ")[:512]
-                        if query_key(alternative) not in searches and not rows:
-                            lookup(alternative, None)
-                            if not rows and len(searches) == 2:
-                                return missing()
+                        if not searches:
+                            lookup(masked.searchable, None)
                             continue
-                        raise IncompleteAnswer("retry chat with new words")
+                        raise IncompleteAnswer(REPHRASE)
                     return missing()
                 elif kind == "answer":
                     ids = action.get("ids", [])

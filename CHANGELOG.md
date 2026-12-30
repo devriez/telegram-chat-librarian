@@ -45,6 +45,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Changed
 
+- Search group history with the full cleaned question first. Ask SubQ to rephrase once when results are empty or lack the requested fact.
+
 - Precompute public topic vectors during sync. Telegram searches use PostgreSQL without a Voyage request and combine results for up to three topics.
 
 - Run bot and utility modules from the project root with `python -m src.librarian.…`
