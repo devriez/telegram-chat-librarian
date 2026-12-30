@@ -26,6 +26,14 @@ def reply(text, *ids):
     return dict(action="answer", text=text, ids=list(ids))
 
 
+def experience_reply(*examples):
+    return dict(
+        action="answer",
+        text="По опыту участников.",
+        items=[dict(text=text, message_id=ref) for text, ref in examples],
+    )
+
+
 class AgentTests(TestCase):
     def setUp(self):
         self.bot = object.__new__(agent.UniversalAgent)
@@ -391,7 +399,38 @@ class AgentTests(TestCase):
         self.assertEqual(b.args, (-100123, "вход", *a.args[2:]))
         self.assertNotIn("PRIVATE", str(self.ask.call_args.args[1]))
 
+    def test_group_limit_keeps_replies_from_both_searches(self):
+        self.assertEqual(self.bot.source_limit, 40)
+        pages = [
+            [
+                dict(
+                    message_id=start + i,
+                    body="Обсуждение ремонта.",
+                    related=i >= 10,
+                    reply_to_message_id=start if i >= 10 else None,
+                )
+                for i in range(20)
+            ]
+            for start in (101, 201)
+        ]
+        pages[0][-1]["body"] = "У меня ремонт занял 3 дня."
+        pages[1][-1]["body"] = "У меня ремонт занял 8 дней."
+        self.search.side_effect = pages
+        answer = self.run_case(
+            dict(SEARCH, experience=True, query="ремонт"),
+            experience_reply(("Ремонт за 3 дня.", 20), ("Ремонт за 8 дней.", 40)),
+            question="Сколько ждали ремонта участники чата?",
+        )
+        self.assertEqual(self.search.call_count, 2)
+        messages = self.ask.call_args.args[1]["messages"]
+        self.assertEqual(len(messages), 40)
+        self.assertEqual(messages[19]["reply_to_message_id"], 1)
+        self.assertEqual(messages[39]["reply_to_message_id"], 21)
+        self.assertIn('/120">Источник</a>', answer)
+        self.assertIn('/220">Источник</a>', answer)
+
     def test_direct_retry_can_displace_a_neighbor(self):
+        self.bot.source_limit = 20
         self.search.side_effect = [
             [dict(message_id=i, body="Завтра выставка.", related=i > 10) for i in range(1, 21)],
             [dict(message_id=42, body="Вход стоит 10 евро.", related=False)],
@@ -414,11 +453,15 @@ class AgentTests(TestCase):
         self.search.side_effect = [[first], [first, second, correction]]
         result = self.run_case(
             dict(SEARCH, experience=True, query="Синий якорь"),
-            reply("Один ждал 4 дня.", 3),
-            reply("Один ждал 4 дня, другая — 12 дней.", 3, 2),
+            experience_reply(("Один ждал 4 дня.", 3)),
+            experience_reply(("Один ждал 4 дня.", 3), ("Другая — 12 дней.", 2)),
             question=question,
         )
         self.assertEqual([c.args[1] for c in self.search.call_args_list], [question, "Синий якорь"])
+        self.assertIn("search_chat", self.ask.call_args_list[0].args[0])
+        for call in self.ask.call_args_list[1:]:
+            self.assertEqual(call.args[0], agent.EXPERIENCE_POLICY)
+            self.assertNotIn("search_chat", call.args[0])
         context = self.ask.call_args.args[1]
         self.assertEqual([m["speaker"] for m in context["messages"]], [1, 2, 1])
         self.assertNotIn("local-", str(self.ask.call_args_list) + result)
@@ -430,9 +473,9 @@ class AgentTests(TestCase):
         self.search.side_effect = [[ROW], [ROW]]
         result = self.run_case(
             dict(SEARCH, experience=True, query="Отзывы!"),
-            reply("Вход стоит 10 евро.", 1),
+            experience_reply(("Вход стоит 10 евро.", 1)),
             dict(SEARCH, query="цена билета"),
-            reply("Вход стоит 10 евро.", 1),
+            experience_reply(("Вход стоит 10 евро.", 1)),
             question="Отзывы?",
         )
         self.assertEqual(self.search.call_count, 2)
@@ -444,7 +487,7 @@ class AgentTests(TestCase):
             [dict(ROW, author_key="local-alpha")],
             [dict(message_id=81, body="Отзыв о другом музее.", author_key="local-beta")],
         ]
-        only = reply("Вход стоит 10 евро.", 1)
+        only = experience_reply(("Вход стоит 10 евро.", 1))
         result = self.run_case(dict(SEARCH, experience=True), only, only)
         self.assertIn("/814", result)
         self.assertNotIn('/81"', result)
@@ -469,10 +512,76 @@ class AgentTests(TestCase):
         self.search.side_effect = [rows[:2], rows[1:]]
         result = self.run_case(
             dict(SEARCH, experience=True),
-            reply("Ждали 5 и 6 дней.", 1, 2),
-            reply("Ждали 5, 6 и 7 дней.", 1, 2, 3),
+            experience_reply(("5 дней.", 1), ("6 дней.", 2)),
+            experience_reply(("5 дней.", 1), ("6 дней.", 2), ("7 дней.", 3)),
         )
         self.assertEqual(self.search.call_count, 2)
         self.assertEqual(self.ask.call_count, 3)
         for mid in range(300, 303):
             self.assertIn(f"/{mid}", result)
+
+    def test_each_example_requires_its_own_support(self):
+        self.search.return_value = [ROW, dict(message_id=918, body="Заплатил 15 евро.")]
+        answer = self.run_case(
+            dict(SEARCH, experience=True),
+            experience_reply(("15 евро.", 1), ("10 евро.", 3)),
+            experience_reply(("10 евро.", 1), ("15 евро.", 3)),
+        )
+        self.assertEqual(self.ask.call_count, 3)
+        self.assertIn('<li>10 евро. <a href="https://t.me/c/123/814">Источник</a></li>', answer)
+        self.assertIn('<li>15 евро. <a href="https://t.me/c/123/918">Источник</a></li>', answer)
+        self.assertEqual(answer.count("<a "), 2)
+
+    def test_bad_experience_items_never_render(self):
+        for bad in [
+            reply("Всё хорошо.", 1),
+            experience_reply(("Вход.", True)),
+            experience_reply(("Вход.", 814)),
+            experience_reply(("Вход.", 1), ("Повтор.", 1)),
+            experience_reply(("Автор 14 ждал.", 1)),
+            experience_reply(("Секрет [PII].", 1)),
+        ]:
+            with self.subTest(bad=bad):
+                result = self.run_case(dict(SEARCH, experience=True), bad, dict(action="no_answer"))
+                self.assertIn(result, (agent.NO_ANSWER, agent.MASKED_REPLY))
+
+    def test_equal_outcomes_keep_both_links_and_full_text(self):
+        self.search.return_value = [ROW, dict(ROW, message_id=918)]
+        detail = "Понравилось. " * 13 + "Вход стоит 10 евро."
+        answer = self.run_case(
+            dict(SEARCH, experience=True), experience_reply((detail, 1), (detail, 3))
+        )
+        self.assertEqual(answer.count(detail), 2)
+        self.assertEqual(answer.count(">Источник</a>"), 2)
+        self.assertNotIn("…", answer)
+
+    def test_experience_rewrite_cannot_switch_sources(self):
+        self.search.return_value = [ROW, dict(ROW, message_id=918)]
+        result = self.run_case(
+            dict(SEARCH, experience=True),
+            experience_reply(("У [PII] билет стоил 10 евро.", 1)),
+            experience_reply(("Билет стоил 10 евро.", 3)),
+        )
+        self.assertEqual(result, agent.MASKED_REPLY)
+        self.assertNotIn("У [PII]", str(self.ask.call_args_list))
+
+    def test_experience_preserves_separate_official_citation(self):
+        self.public.return_value = [DOC]
+        result = self.run_case(
+            dict(SEARCH, action="search_both", experience=True, topics=[27]),
+            dict(experience_reply(("Вход стоил 10 евро.", 2)), ids=[1]),
+        )
+        self.assertIn("example.invalid/27", result)
+        self.assertIn('/814">Источник</a>', result)
+        self.assertEqual(self.search.call_count, 2)
+        self.public.assert_called_once()
+
+    def test_bad_heading_does_not_discard_verified_examples(self):
+        for heading in ("Сообщение 12", "Я" * 300):
+            result = self.run_case(
+                dict(SEARCH, experience=True),
+                dict(experience_reply(("Вход стоил 10 евро.", 1)), text=heading),
+            )
+            self.assertNotIn(heading, result)
+            self.assertIn("Пример из обсуждения", result)
+            self.assertIn('/814">Источник</a>', result)

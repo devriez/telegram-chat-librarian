@@ -72,6 +72,17 @@ def render_answer(answer, mode, evidence, chat_id, public_username, *, authors=N
     remaining = 3300 - len(summary)
     for item in items[:10]:
         detail = item["text"].strip()
+        if mode == "group" and answer.get("experience"):
+            # Identical outcomes from different authors are independent evidence.
+            (mid,) = item["ids"]
+            url = message_url(chat_id, public_username, mid)
+            if mid <= 0 or mid not in evidence or not url:
+                raise ValueError("Missing experience link")
+            lines.append(
+                f'<li>{plain(detail)} <a href="{html.escape(url, quote=True)}">Источник</a></li>'
+            )
+            shown_ids.add(mid)
+            continue
         words = tuple(re.findall(r"\w+", detail.casefold()))
         if words in seen:
             summary_ids.extend(item["ids"])

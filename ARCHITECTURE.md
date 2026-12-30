@@ -118,7 +118,8 @@ masked follow-up with the resolved subject. SubQ chooses the second query
 when the first results are empty or insufficient. A premature no_answer
 or common wording indicating a missing detail prompts a retry within the
 shared call budget. Reordered or punctuation-only duplicates do not count.
-The two searches share 20 sources. Direct matches on retry can replace
+The two searches share a limit of 40 distinct sources, including Reply
+parents and children, scoped reads and any public passages. Direct matches on retry can replace
 related neighbors without reassigning temporary labels. Attempt numbers
 and hit counts are logged without query or evidence text.
 
@@ -127,9 +128,20 @@ query in the first chat action. C runs both local queries in the same scope
 and charges the public lookup at most once. Author-enabled local retrieval
 includes the group-scoped author key. C maps it to a per-answer speaker
 number only for experience requests. Missing keys remain unattributed.
-The key never enters model context or rendered links. If multiple known
-speakers appear but some are uncited, C can request one review within the
-existing call budget. Irrelevant sources need not be cited.
+The key never enters model context or rendered links. With two to six known
+speakers and enough calls left, C can request one review of uncited speakers.
+For larger sets the initial instructions request a selection across all
+speakers. Irrelevant sources need not be cited.
+
+After both experience lookups the model receives answer-only instructions
+instead of the search policy. Experience answers use a summary and one to
+six items. An oversized heading or a temporary source label in the heading
+triggers a neutral local heading. Each item must have one distinct current
+chat reference. The agent resolves temporary labels,
+masks each detail, validates supported facts against that item's source
+and keeps masked details in bounded dialogue memory. The group renderer
+places a local link after each example, retaining identical outcomes from
+different sources. Summary citations can also include official references.
 
 C records completed chat queries before emitting the standard history miss.
 An early no_answer on an ordinary group turn triggers local retrieval. Resolved

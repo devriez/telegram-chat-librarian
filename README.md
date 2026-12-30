@@ -94,13 +94,19 @@ question, including the masked subject of a follow-up when available.
 If the results are empty or do not answer the question, SubQ is asked to
 retry once with a distinctive title or a short alternative phrase. Both
 searches keep the same group and time boundaries. A direct retry match can
-replace a related neighbor within the shared 20-source limit.
+replace a related neighbor within the shared 40-source limit. Each search can return
+up to ten direct matches and ten Reply-linked messages.
 
 For group experiences, reviews and recommendations, SubQ flags the first
 lookup and proposes an alternative phrase. The bot runs both searches even
 if the first has results. Temporary speaker numbers help distinguish authors
 and corrections. The answer should cite each relevant account. A follow-up
 that only needs arithmetic on prior dialogue can skip retrieval.
+
+Experience answers show a short conclusion and an expandable list of up to
+six examples. Each example ends with a link to its own group message. A
+missing or invalid message reference triggers a correction within the call
+budget. The bot can report no answer when no relevant example is available.
 The bot verifies source IDs against current evidence and builds links locally.
 A masked answer can be rephrased once. All steps share the five-call SubQ
 limit and 45-second deadline. Private answers keep their existing access

@@ -45,6 +45,9 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ### Changed
 
+- Raise the shared group source limit from 20 to 40 across the original and reformulated searches, including Reply-linked messages.
+- Give each group experience example its own message link and check supported facts independently. Keep the conclusion separate from the examples.
+
 - Search twice for group experiences, reviews and recommendations. Compare accounts using temporary speaker numbers and cite the applicable messages. Encourage direct answers to follow-ups supported by the dialogue.
 
 - Search group history with the full cleaned question first. Ask SubQ to rephrase once when results are empty or lack the requested fact.
