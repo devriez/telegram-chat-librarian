@@ -136,7 +136,19 @@ and standard history misses without retrieval.
 | Voyage 4 Large | Public passages and fixed German topic phrases, 1024 dimensions. Only explicit indexing uses Voyage for the public corpus. | [embeddings.py](src/librarian/embeddings/embeddings.py) and [embedding_usage.py](src/librarian/usage/embedding_usage.py) enforce request and token limits. |
 | Voyage 4 Lite | [seed_embeddings.py](src/librarian/embeddings/seed_embeddings.py) embeds selected synthetic fixtures for the older vector path. | Uses the Voyage allowance. Live history search uses MiniLM. |
 
-[budget_alerts.py](src/librarian/usage/budget_alerts.py) handles warnings. [usage_report.py](src/librarian/usage/usage_report.py)
+Voyage commands use an adjacent SQLite ledger lock file to serialize the
+budget check, network call and recording of actual usage. SQLite transactions
+remain short. New attempts start as zero-token `unreported` entries. Valid
+usage changes them to `confirmed` even if vector validation fails. HTTP 429
+sets a shared cooldown. Only confirmed and legacy charges count. A missing
+response can understate usage and a final batch can exceed the remaining cap.
+
+[budget_alerts.py](src/librarian/usage/budget_alerts.py) shares the Voyage
+sum and thresholds with the [VPS monitor](scripts/deploy/voyage_alert.py).
+Its unprivileged timer reads the SQLite ledger in read-only mode and the
+numeric VPS allowance. It uses the paired host notifier and stores delivered
+thresholds in `~/.local/state/chat-knowledge/voyage-alerts.json`.
+[usage_report.py](src/librarian/usage/usage_report.py)
 reads local SQLite ledgers without provider requests. A zero allowance blocks
 new requests. The rates in the accounting code are estimates for local budget
 enforcement. Preserve the ledgers across deployments to retain spending history.

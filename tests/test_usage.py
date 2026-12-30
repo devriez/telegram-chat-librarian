@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import tempfile
@@ -41,34 +42,84 @@ class Usage(unittest.TestCase):
             with redirect_stdout(out):
                 u.report(25)
             self.assertIn("+6", out.getvalue())
-            self.assertIn("33,000", out.getvalue())
             with u.ledger() as db:
-                self.assertEqual(u.counted(db), 33019)
-            with self.assertRaises(u.BudgetError):
-                u.reserve(1)
+                self.assertEqual(u.counted(db), 19)
+                self.assertEqual(
+                    db.execute("SELECT sum(tokens) FROM requests").fetchone()[0], 33019
+                )
 
-    def test_timeout_keeps_reservation(self):
-        with (
-            patch.object(embeddings, "urlopen", side_effect=TimeoutError()),
-            self.assertRaises(u.EmbeddingError),
-        ):
-            embeddings.request_vectors(["test"], "query")
+    def test_timeout_and_bad_usage_do_not_charge_or_leak_inputs(self):
+        for failure in (TimeoutError(), HTTPError("https://example.invalid", 500, "", {}, None)):
+            with (
+                patch.object(embeddings, "urlopen", side_effect=failure),
+                self.assertRaises(u.EmbeddingError),
+            ):
+                embeddings.request_vectors(["test"], "query")
+        for value in (None, -1, True, 2.5):
+            with (
+                patch.object(
+                    embeddings,
+                    "urlopen",
+                    return_value=StringIO(json.dumps({"usage": {"total_tokens": value}})),
+                ),
+                self.assertRaises(u.BudgetError),
+            ):
+                embeddings.request_vectors(["test"], "query")
         with u.ledger() as db:
+            self.assertEqual(u.counted(db), 0)
             self.assertEqual(
-                db.execute("SELECT state,tokens FROM requests").fetchone(), ("unknown", 33000)
+                db.execute(
+                    "SELECT count(*) FROM requests WHERE state='unreported' AND tokens=0 AND held IS NULL"
+                ).fetchone()[0],
+                6,
             )
 
-    def test_stale_and_late(self):
-        i = u.reserve(1)
-        with u.ledger() as db:
-            db.execute("UPDATE requests SET created_at=1")
-        with u.ledger() as db:
-            self.assertEqual(db.execute("SELECT state FROM requests").fetchone()[0], "unknown")
-        u.record_usage(i, 13)
-        with self.assertRaises(u.BudgetError):
-            u.record_usage(i, 0)
+    def test_charge_usage_even_if_vectors_invalid(self):
+        with (
+            patch.object(
+                embeddings,
+                "urlopen",
+                return_value=StringIO('{"usage":{"total_tokens":13},"data":[]}'),
+            ),
+            self.assertRaises(u.EmbeddingError),
+        ):
+            embeddings.request_vectors(["test"], "document")
         with u.ledger() as db:
             self.assertEqual(u.counted(db), 13)
+
+    def test_old_holds_do_not_block_new_calls_or_change_history(self):
+        with u.ledger() as db:
+            db.executemany(
+                "INSERT INTO requests(state,tokens) VALUES(?,?)",
+                [
+                    ("unknown", 66000),
+                    ("pending", 33000),
+                    ("legacy_unknown", 33000),
+                    ("legacy", 15),
+                    ("confirmed", 10),
+                ],
+            )
+        with u.request_slot("query") as i:
+            with u.ledger() as db:
+                self.assertEqual(u.counted(db), 25)
+            u.record_usage(i, 13)
+            with self.assertRaises(u.BudgetError):
+                u.record_usage(i, 0)
+        with u.ledger() as db:
+            self.assertEqual(u.counted(db), 38)
+
+    def test_last_batch_counts_in_full_and_stops_following_calls(self):
+        result = {"usage": {"total_tokens": 17}, "data": [{"index": 0, "embedding": [0] * 1024}]}
+        with (
+            patch.dict(os.environ, VOYAGE_TOKEN_LIMIT="1"),
+            patch.object(embeddings, "urlopen", return_value=StringIO(json.dumps(result))) as api,
+        ):
+            embeddings.request_vectors(["test"], "query")
+            with self.assertRaises(u.BudgetError):
+                embeddings.request_vectors(["test"], "query")
+            api.assert_called_once()
+        with u.ledger() as db:
+            self.assertEqual(u.counted(db), 17)
 
     def test_429(self):
         failure = HTTPError("https://example.invalid", 429, "", {"Retry-After": "15"}, None)
@@ -80,12 +131,14 @@ class Usage(unittest.TestCase):
         with u.ledger() as db:
             self.assertEqual(u.counted(db), 0)
         with self.assertRaises(u.RateLimited):
-            u.reserve(1)
+            embeddings.request_vectors(["test"], "query")
 
     def test_concurrent(self):
         def attempt(_):
             try:
-                return bool(u.reserve(1))
+                with u.request_slot("query") as i:
+                    u.record_usage(i, 33000)
+                    return True
             except u.BudgetError:
                 return False
 
@@ -95,9 +148,9 @@ class Usage(unittest.TestCase):
     def test_warnings_once(self):
         out = StringIO()
         with redirect_stdout(out):
-            for _ in range(2):
-                i = u.reserve(2)
-                u.record_usage(i, 0)
+            for tokens in (63000, 1):
+                with u.request_slot("query") as i:
+                    u.record_usage(i, tokens)
                 amt = subq_usage.reserve("test", 0, 1999900)
                 subq_usage.settle("test", amt, dict(prompt_tokens=0, completion_tokens=0))
         for provider in ("SubQ", "Voyage"):
@@ -106,7 +159,8 @@ class Usage(unittest.TestCase):
 
     def test_disabled(self):
         with patch.dict(os.environ, VOYAGE_TOKEN_LIMIT="0", SUBQ_BUDGET_USD="0"):
-            with self.assertRaises(u.BudgetError):
-                u.reserve(1)
+            with patch.object(embeddings, "urlopen") as api, self.assertRaises(u.BudgetError):
+                embeddings.request_vectors(["test"], "query")
+            api.assert_not_called()
             with self.assertRaises(OSError):
                 subq_usage.reserve("test", 1, 1)

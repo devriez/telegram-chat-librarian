@@ -12,9 +12,8 @@ from src.librarian.settings import setting
 from src.librarian.usage.embedding_usage import (
     EmbeddingError,
     RateLimited,
-    mark_unknown,
     record_usage,
-    reserve,
+    request_slot,
 )
 
 MODEL = "voyage-4-lite"
@@ -73,6 +72,8 @@ def embed(inputs, *, input_type):
 
 
 def request_vectors(inputs, input_type, *, model=MODEL):
+    if not inputs or input_type not in {"query", "document"}:
+        raise ValueError("Expected inputs and a valid Voyage input type.")
     payload = {
         "model": model,
         "input": inputs,
@@ -89,17 +90,19 @@ def request_vectors(inputs, input_type, *, model=MODEL):
         },
         method="POST",
     )
-    request_id = reserve(len(inputs), input_type)
-    settled = False
+    with request_slot(input_type) as request_id:
+        return _send(request, request_id, len(inputs))
+
+
+def _send(request: Request, request_id: int, count: int):
     try:
         with urlopen(request, timeout=15) as response:
             result = json.load(response)
         record_usage(request_id, result["usage"]["total_tokens"])
-        settled = True
         data = result["data"]
         rows = sorted(data, key=lambda row: row["index"])
         vectors = [row["embedding"] for row in rows]
-        if [row["index"] for row in rows] != list(range(len(inputs))) or any(
+        if [row["index"] for row in rows] != list(range(count)) or any(
             not isinstance(vector, list) or len(vector) != DIMENSIONS for vector in vectors
         ):
             raise EmbeddingError("Voyage returned unexpected embedding dimensions or indexes.")
@@ -110,16 +113,12 @@ def request_vectors(inputs, input_type, *, model=MODEL):
             seconds = int(retry) if retry.isdecimal() and len(retry) <= 6 else 30
             seconds = max(1, seconds)
             record_usage(request_id, 0, retry_after=seconds)
-            settled = True
             raise RateLimited(seconds, "Voyage HTTP 429") from None
         raise EmbeddingError(f"Voyage embeddings request failed (HTTP {error.code}).") from None
     except (URLError, OSError):
         raise EmbeddingError("Could not reach the Voyage embeddings API.") from None
     except (KeyError, TypeError, ValueError):
         raise EmbeddingError("Voyage returned an invalid embedding response.") from None
-    finally:
-        if not settled:
-            mark_unknown(request_id)
 
 
 if __name__ == "__main__":

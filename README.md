@@ -142,6 +142,16 @@ authorized. The optional MCP server continues to search local chat history.
 
 The PostgreSQL volume holds messages and vectors. The `.bot-data/` directory holds SQLite usage counters, cached invite links and the generated 32-byte `author.secret`. Protect this key separately from the database. Losing it breaks author matching for earlier messages. Keep both when moving the bot. Deleting the counters loses the local spending history. A zero allowance blocks new requests to that provider.
 
+Voyage requests sharing a ledger run one at a time. Each checks the remaining
+allowance before sending. The counter uses reported token usage and historical
+charges, including reconciliations. A missing usage value leaves an unreported
+attempt with no charge. The provider may still have processed it. The last batch
+can exceed the remaining allowance. Further calls stop at or above the cap.
+Compare with the provider's activity for the same project and period if needed.
+The [VPS monitor](scripts/deploy/README.md#voyage-budget-alerts) alerts the paired
+Telegram recipient at 80%, 95% and 100% of this cumulative local allowance.
+SubQ continues to reserve estimated costs independently.
+
 Once both ledgers exist, inspect local usage without calling either API.
 
 ```sh

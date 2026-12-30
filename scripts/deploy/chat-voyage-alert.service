@@ -1,0 +1,12 @@
+[Unit]
+Description=Check the local Voyage budget and alert the paired operator
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@OPERATOR@
+TimeoutStartSec=45
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/python3 -I /usr/local/lib/chat-knowledge/voyage_alert.py

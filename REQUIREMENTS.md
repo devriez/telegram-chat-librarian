@@ -142,10 +142,11 @@ and [bot developer terms](https://telegram.org/tos/bot-developers).
 
 | ID | Status | Acceptance criteria |
 | --- | --- | --- |
-| OPS-01 | Implemented | Enforce provider spending or token limits before calls. Zero allowance blocks new requests. Apply the monthly glossary cap within the overall answer budget. Report usage locally without contacting providers. |
+| OPS-01 | Implemented | Check provider budgets before calls. Zero allowance blocks new requests. Serialize Voyage calls per ledger, count only reported usage and historical charges, and exclude provisional holds. The final batch may exceed the remainder. Block subsequent requests once exhausted. Report attempts with missing usage separately. Apply the monthly glossary cap within the overall answer budget. Report usage locally without contacting providers. |
 | OPS-02 | Open | Agree on the initial per-user request limit, time window and response when exhausted. Provider budgets and per-answer limits do not define a user quota. |
 | OPS-03 | Partial | Track collection, last successful storage and pending embeddings without logging message bodies. Verify restart, backup and recovery on the target installation. Worker checks exist. End-to-end monitoring and restoration still need deployment evidence. |
 | OPS-04 | Deferred | Leave reusable answer caching outside the current release. Short-lived dialogue context must never substitute for fresh retrieval on sourced turns. |
+| OPS-05 | Implemented | Check the local Voyage counter every five minutes on the VPS. Notify the paired operator privately at 80%, 95% and 100%, combining crossed thresholds. Retry failed sends and suppress delivered warnings for the same cap. See [alert tests](scripts/deploy/test_voyage_alert.py). |
 
 [Usage tests](tests/test_usage.py) · [Deployment guide](README.md#vps-deployment)
 
