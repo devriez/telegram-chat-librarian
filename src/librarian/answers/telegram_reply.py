@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import datetime
 from functools import cached_property
 from http.client import HTTPException, HTTPSConnection
@@ -50,6 +51,7 @@ from src.librarian.retrieval.semantic_search import read_message, search, valida
 from src.librarian.settings import DATA_DIR
 from src.librarian.storage.database import psql
 from src.librarian.usage import subq_usage
+from src.librarian.usage.activity import Activity, Ticket
 
 
 def resolve_hermes_key(value, credentials_file):
@@ -244,6 +246,7 @@ def complete_subq(key, scope, effort, instructions, context, timeout, max_tokens
 
 class TelegramReplies:
     usage_scope = "bot"
+    activity: Activity | None = None
 
     def __init__(self, token, chat_id, setting):
         self.token = token
@@ -727,6 +730,9 @@ class TelegramReplies:
                 try:
                     # The single Telegram poller submits updates in order. Only chain
                     # deliveries within a conversation, never across users or topics.
+                    ticket = None
+                    if self.activity and routed != ("private", "/ping"):
+                        ticket = self.activity.start(update["message"]["from"]["id"])
                     key = conversation_key(update["message"])
                     finished = Event()
                     with self._tail_lock:
@@ -738,6 +744,7 @@ class TelegramReplies:
                             done,
                             self._tails.get(key),
                             self.generation,
+                            ticket,
                         )
                         self._tails[key] = finished
 
@@ -774,7 +781,17 @@ class TelegramReplies:
         """).strip()
         return bool(claimed)
 
-    def deliver(self, update, mode, question, queued, done=None, previous=None, generation=None):
+    def deliver(
+        self,
+        update,
+        mode,
+        question,
+        queued,
+        done=None,
+        previous=None,
+        generation=None,
+        ticket: Ticket | None = None,
+    ):
         if generation is None:
             generation = self.generation
         if previous is not None:
@@ -793,9 +810,22 @@ class TelegramReplies:
         started = time.monotonic()
         try:
             deadline = queued + 45
+            context = copy_context()
+            usage = subq_usage.QuestionUsage()
+            if ticket:
+                context.run(subq_usage.current_question.set, usage)
             future = self.answers.submit(
-                self.answer, mode, question, update["update_id"], deadline=deadline, turn=turn
+                context.run,
+                self.answer,
+                mode,
+                question,
+                update["update_id"],
+                deadline=deadline,
+                turn=turn,
             )
+            # A timed-out worker may still settle a charge after delivery.
+            if ticket and self.activity:
+                future.add_done_callback(lambda _: self.activity.finish(ticket, usage))
             try:
                 answer = future.result(timeout=max(0, deadline - time.monotonic()))
             except TimeoutError:

@@ -2,6 +2,8 @@
 
 import sqlite3
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from decimal import Decimal
 
 from src.librarian.settings import DATA_DIR, setting
@@ -11,6 +13,16 @@ LEDGER = DATA_DIR / "subq.sqlite3"
 # Savant, https://subq.ai/pricing (2026-12-21). Integer units of $0.00000001.
 UNIT = 100_000_000
 INPUT, CACHED, OUTPUT = 10, 1, 50
+
+
+@dataclass
+class QuestionUsage:
+    tokens: int = 0
+    cost: int = 0
+    pending: int = 0
+
+
+current_question: ContextVar[QuestionUsage | None] = ContextVar("current_question", default=None)
 
 
 def limit():
@@ -57,6 +69,8 @@ def reserve(scope, size, maximum):
             (amount, scope),
         )
         warn(db, "SubQ", used + amount, limit())
+    if scope == "bot" and (question_usage := current_question.get()):
+        question_usage.pending += 1
     return amount
 
 
@@ -77,6 +91,10 @@ def settle(scope, amount, usage):
             (amount, cost, prompt, cached, generated, reasoning, scope),
         )
         warn(db, "SubQ", db.execute("SELECT SUM(cost+reserved) FROM totals").fetchone()[0], limit())
+    if scope == "bot" and (question_usage := current_question.get()):
+        question_usage.tokens += prompt + generated
+        question_usage.cost += cost
+        question_usage.pending -= 1
 
 
 def question(seconds, failed, missing):

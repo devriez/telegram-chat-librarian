@@ -1,0 +1,11 @@
+[Unit]
+Description=Receive local activity warnings from the chat collector
+
+[Socket]
+ListenStream=/opt/projects/chat-bot/.vps-data/activity.sock
+SocketMode=0600
+Accept=yes
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

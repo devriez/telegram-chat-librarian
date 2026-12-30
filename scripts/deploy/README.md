@@ -95,3 +95,30 @@ after five minutes, even without another request. There is no idle polling.
 Check `systemctl is-active chat-voyage-alert.path` and
 `systemctl show chat-voyage-alert.service -p Result -p ExecMainStatus`.
 Use `sudo systemctl disable --now chat-voyage-alert.path` to stop alerts.
+
+## Activity alerts
+
+Run `./scripts/deploy/Knowledge.command --activity-only` before rolling out
+the collector. This installs only the socket and its per-connection handler.
+The full installer includes them too. It reuses the existing backup and
+Voyage pairing in the operator account. No new bot, ID or Compose change
+is needed. The setup command requires VPS sudo and an existing pairing.
+
+Check `systemctl is-active chat-activity.socket`. The collector detects
+`.vps-data/activity.sock` via its existing data mount at startup. Restart
+the collector if it was already running when the socket was installed.
+Only the root collector can connect to the root-owned mode 0600 socket.
+Each warning starts an isolated handler as the paired operator. The handler
+accepts numeric statistics only, suppresses the backup notifier's stdout
+echo and confirms delivery over the socket. Failed sends can retry on the
+next qualifying question. A lost acknowledgement can cause a duplicate.
+No raw sender ID is queued on disk. To disable, run
+`sudo systemctl disable --now chat-activity.socket` and restart the collector.
+
+For an authorized live check after successful CI, use
+`./scripts/deploy/Knowledge.command --activity-check "$(git rev-parse HEAD)"`.
+This mode installs the same socket, starts the normal gated deploy service,
+checks the active SHA and restarts only the bot if needed for socket discovery.
+It then sends one explicitly labeled synthetic warning from the running container
+to the existing private recipient. Confirmation means the Telegram API accepted
+the message. It does not confirm that the recipient read it.

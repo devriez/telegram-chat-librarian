@@ -47,6 +47,14 @@ class MenuTests(TestCase):
     def buttons(self):
         return [r[0]["callback_data"] for r in self.last()["reply_markup"]["inline_keyboard"]]
 
+    def test_activity_notice_only_when_configured(self):
+        self.send("/privacy")
+        self.assertNotIn("расход токенов", self.last()["text"])
+        self.menu.activity_alerts = True
+        self.send("/privacy")
+        self.assertIn("ваш Telegram ID", self.last()["text"])
+        self.assertIn("расход токенов", self.last()["text"])
+
     def test_scopes_and_start(self):
         self.menu.register()
         direct, group, button = self.api.call_args_list

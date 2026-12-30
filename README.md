@@ -152,6 +152,27 @@ The [VPS monitor](scripts/deploy/README.md#voyage-budget-alerts) alerts the pair
 Telegram recipient at 80%, 95% and 100% of this cumulative local allowance.
 SubQ continues to reserve estimated costs independently.
 
+[Activity alerts](scripts/deploy/README.md#activity-alerts) use the same
+paired VPS bot and private chat as backups and Voyage. Install the host
+socket before starting the collector. Without the socket at startup,
+tracking stays off. No extra Telegram credential or recipient is needed.
+Private answering can stay off. The participant's private `/privacy` menu
+discloses activity reporting while enabled.
+
+The bot combines accepted group and enabled private questions per user.
+It excludes commands and duplicate updates. One question counts once even
+with multiple model calls or an unsuccessful answer. Private alerts show
+the sender's Telegram ID, count, known SubQ tokens and estimated USD cost.
+Incomplete usage is flagged. Thresholds are 10 questions in 10 minutes,
+30 and 100 in 24 hours. Each threshold alerts at most once per rolling
+window after successful delivery. Failed sends can retry on the next
+qualifying question. There is no user quota. Provider budgets still apply.
+
+The local `activity.sqlite3` stores keyed author digests, timestamps, usage and
+delivery flags. It contains no question text or raw user IDs. Expired entries
+are removed on the next question or startup. Withdrawal clears the user's
+records. Operator messages already delivered are outside this cleanup.
+
 Once both ledgers exist, inspect local usage without calling either API.
 
 ```sh
@@ -512,7 +533,7 @@ or `python -m scripts.<area>.<module>`. No editable installation is required.
 | [knowledge](src/librarian/knowledge/) | Topic routing, source catalogue and public retrieval |
 | [embeddings](src/librarian/embeddings/) | Local MiniLM indexing, synthetic fixtures and Voyage requests |
 | [storage](src/librarian/storage/) and [db](db/) | PostgreSQL access, schema, migrations, fixtures and checks |
-| [usage](src/librarian/usage/) | Spending limits, reservations and warnings |
+| [usage](src/librarian/usage/) | Spending limits, reservations and private activity alerts |
 | [scripts/archive](scripts/archive/) and [scripts/benchmarks](scripts/benchmarks/) | Import tools, synthetic evaluations and offline scoring |
 | [docker](docker/) and [requirements](requirements/) | Image definitions and dependency lists |
 

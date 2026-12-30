@@ -18,6 +18,7 @@ from src.librarian.privacy.redaction import RULE_REVISION, RedactionError
 from src.librarian.privacy.withdrawals import author_digest
 from src.librarian.settings import DATA_DIR, ROOT, group_id, setting
 from src.librarian.storage.database import psql
+from src.librarian.usage import activity
 
 
 def author_secret() -> bytes:
@@ -154,18 +155,30 @@ def collect(chat_id, *, answer=False, embeddings=False):
     with withdrawals.ledger(DATA_DIR, chat_id, secret, initialize=True) as cutoffs:
         if cutoffs:
             psql(withdrawals.purge_sql(chat_id, cutoffs))
+    from src.librarian.answers.telegram_reply import telegram
+    from src.librarian.telegram.telegram_menu import Menu
+
+    activity_path = DATA_DIR / "activity.sqlite3"
+    activity.cleanup(activity_path, cutoffs)
     replies = None
     if answer:
         from src.librarian.answers.universal_agent import UniversalAgent
 
         psql((ROOT / "db/migrations/05-telegram-replies.sql").read_text())
+        activity_socket = DATA_DIR / "activity.sock"
         replies = UniversalAgent(token, chat_id, setting)
+        if activity_socket.is_socket():
+            replies.activity = activity.Activity(
+                activity_path,
+                secret,
+                chat_id,
+                lambda user, windows: activity.notify(activity_socket, user, windows),
+            )
+            print("Activity alerts enabled.", flush=True)
         print(
             f"Bot @{replies.username} | PID={os.getpid()} | agent=python | reasoning={replies.reasoning_effort} | timings=on",
             flush=True,
         )
-    from src.librarian.answers.telegram_reply import telegram
-    from src.librarian.telegram.telegram_menu import Menu
 
     menu = Menu(
         lambda method, payload: telegram(token, method, payload),
@@ -174,6 +187,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
         replies.username if replies else telegram(token, "getMe", {})["username"],
         private=bool(replies and replies.private_enabled),
         answers=answer,
+        activity_alerts=bool(replies and replies.activity),
     )
     menu.register()
     if embeddings:
@@ -197,6 +211,10 @@ def collect(chat_id, *, answer=False, embeddings=False):
             with withdrawals.ledger(DATA_DIR, chat_id, secret, (key, cutoff, mode)) as cutoffs:
                 if replies:
                     replies.invalidate()
+                if replies and replies.activity:
+                    replies.activity.forget(key)
+                else:
+                    activity.cleanup(activity_path, cutoffs)
                 dictionary.cache_clear()
                 try:
                     psql(withdrawals.purge_sql(chat_id, cutoffs))

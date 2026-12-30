@@ -1,0 +1,13 @@
+[Unit]
+Description=Deliver a private chat activity warning
+
+[Service]
+User=@OPERATOR@
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=40
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ExecStart=/usr/bin/python3 -I /usr/local/lib/chat-knowledge/activity_alert.py

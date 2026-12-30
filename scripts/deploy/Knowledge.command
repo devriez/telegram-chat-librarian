@@ -4,11 +4,25 @@ cd "$(dirname "$0")"
 units=(chat-voyage-alert.service chat-voyage-alert.path)
 scripts=(voyage_alert.py ../../src/librarian/usage/budget_alerts.py)
 triggers=(chat-voyage-alert.path)
+activity_units=(chat-activity.socket chat-activity@.service)
+check=
 case "${1:-}" in
+  --activity-only|--activity-check)
+    units=("${activity_units[@]}")
+    scripts=(activity_alert.py)
+    triggers=(chat-activity.socket)
+    if [[ $1 == --activity-check ]]; then
+        [[ ${2:-} =~ ^[0-9a-f]{40}$ ]] || exit 2
+        check=$2
+        scripts+=(check-activity.sh)
+    fi
+    ;;
   --voyage-only) ;;
   "")
     units+=(chat-knowledge.service chat-knowledge-alert.service chat-knowledge.timer chat-discovery.service)
-    scripts+=(discovery.py)
+    units+=("${activity_units[@]}")
+    scripts+=(discovery.py activity_alert.py)
+    triggers+=(chat-activity.socket)
     triggers+=(chat-knowledge.timer)
     ;;
   *) exit 2 ;;
@@ -35,7 +49,7 @@ systemd-analyze verify ${units[*]}
 install -d -m 0755 /usr/local/lib/chat-knowledge
 install -m 0644 ${scripts[*]##*/} /usr/local/lib/chat-knowledge/
 install -m 0644 ${units[*]} /etc/systemd/system/
-if [[ -f /etc/systemd/system/chat-voyage-alert.timer ]]; then
+if [[ ${triggers[0]} == chat-voyage-alert.path && -f /etc/systemd/system/chat-voyage-alert.timer ]]; then
     systemctl disable --now chat-voyage-alert.timer
     rm -f /etc/systemd/system/chat-voyage-alert.timer
 fi
@@ -45,5 +59,6 @@ systemctl is-active ${triggers[*]}
 echo Active release:
 cat /var/lib/chat-deploy/current
 echo
+if [[ -n \"$check\" ]]; then /bin/bash ./check-activity.sh $check; fi
 if [[ ${#triggers[@]} -gt 1 ]]; then systemctl start --no-block chat-knowledge.service; fi
 '"

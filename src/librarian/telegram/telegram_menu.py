@@ -47,6 +47,7 @@ class Menu:
         *,
         private=False,
         answers=True,
+        activity_alerts=False,
     ):
         self.api = api
         self.chat = chat
@@ -54,6 +55,7 @@ class Menu:
         self.username = username
         self.private = private
         self.answers = answers
+        self.activity_alerts = activity_alerts
         self.pending: dict[str, tuple[str, str, float]] = {}
 
     def call(self, method: str, **payload):
@@ -175,6 +177,13 @@ class Menu:
             if not body:
                 return True
             if name == "privacy":
+                if self.activity_alerts:
+                    body += (
+                        "\n\nБот учитывает число вопросов за последние 24 часа. "
+                        "При высокой активности администратор получает в личном сообщении "
+                        "ваш Telegram ID, число вопросов, расход токенов и примерную стоимость. "
+                        "Текст вопросов в уведомление не входит."
+                    )
                 if paused:
                     keyboard.append([button("Включить обработку", "optin")])
                 else:

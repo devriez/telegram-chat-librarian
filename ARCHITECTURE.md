@@ -143,6 +143,21 @@ usage changes them to `confirmed` even if vector validation fails. HTTP 429
 sets a shared cooldown. Only confirmed and legacy charges count. A missing
 response can understate usage and a final batch can exceed the remaining cap.
 
+[Activity monitoring](src/librarian/usage/activity.py) activates when
+`activity.sock` exists in the collector data directory at startup.
+A successful update claim starts one ticket per question. Question-local
+accounting includes late SubQ settlements. A background worker sends only
+the sender ID and numeric window totals through the host's Unix socket.
+The [host handler](scripts/deploy/activity_alert.py) validates the counters,
+formats the warning and invokes the paired backup notifier used by Voyage.
+Neither the destination nor the notifier token enters the collector.
+Only an acknowledged send marks a threshold delivered.
+The independent `activity.sqlite3` in the data directory stores rolling
+24-hour statistics by group-scoped author digest and sent threshold flags.
+Expiry runs on startup and new tickets. Privacy changes clear matching rows.
+Only the private operator message includes the raw sender ID. No user quota
+or new budget scope is introduced.
+
 [budget_alerts.py](src/librarian/usage/budget_alerts.py) shares the Voyage
 sum and thresholds with the [VPS monitor](scripts/deploy/voyage_alert.py).
 After each request the worker touches a ledger-adjacent `.notify` file.
