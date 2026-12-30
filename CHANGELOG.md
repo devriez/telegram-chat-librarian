@@ -4,6 +4,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ## Unreleased
 
+- Reject cut-off procedural summaries and flag common misapplications of general business criteria to liberal professions.
+
 - Search group history and relevant official documents together by default and include the liberal professions provision in residence permit searches.
 
 - Allow the owner of an isolated test group to preview one authorized archive with source links.

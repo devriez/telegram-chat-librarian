@@ -92,7 +92,11 @@ on relevance. Explicit requests for a rule alone may use only official sources.
 An empty topic list keeps out-of-catalogue searches in chat. The model can
 explain terms and reason about the evidence. Claims about current rules and
 participants' experiences must be sourced. Simple conversation can skip retrieval.
-The model handles arithmetic
+For recognized procedural questions, the bot requests complete steps within
+280 characters. When a freelance question retrieves the liberal professions
+provision of section 21, the prompt distinguishes it from general business
+criteria. A wording check can request a rewrite of several common misleading
+phrases. It cannot verify all legal conclusions. The model handles arithmetic
 directly without an independent calculation check. It has no web access.
 For a group history lookup, the first query uses the original locally cleaned
 question, including the masked subject of a follow-up when available.

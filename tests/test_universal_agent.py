@@ -84,6 +84,29 @@ class AgentTests(TestCase):
         self.assertIn("/814", result)
         self.assertIn(DOC["url"], result)
 
+    def test_procedure_distinguishes_the_liberal_professions_exception(self):
+        self.public.return_value = [
+            dict(DOC, code="aufenthg_2004_21", body="(5) freiberufliche Tätigkeit")
+        ]
+        result = self.run_case(
+            dict(LAW, topics=[40]),
+            reply("Нужно доказать экономический интерес.", 1),
+            reply("Смотрите сообщение 1.", 1),
+            reply("Уточните статус профессии и подготовьте документы.", 1, 2),
+            question="как получить визу фрилансера в Германии?",
+        )
+        self.assertIn("Уточните статус", result)
+        self.assertNotIn("экономический интерес", result)
+        self.assertIn(agent.SECTION_21, self.ask.call_args.args[0])
+        self.assertIn("/814", result)
+        self.assertIn(DOC["url"], result)
+
+    def test_procedure_never_displays_a_cut_off_summary(self):
+        result = self.run_case(
+            SEARCH, *[reply("Текст. " * 50, 1)] * 4, question="Как получить билет?"
+        )
+        self.assertEqual(result, agent.UNAVAILABLE)
+
     def test_long_practical_summary_gets_a_shortening_attempt(self):
         result = self.run_case(
             SEARCH,
