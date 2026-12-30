@@ -84,7 +84,7 @@ class Replies(unittest.TestCase):
         )
         self.assertEqual(
             bot.render_answer(data, "private", {1}, CHAT, ""),
-            'В зелёной коробке. <a href="https://t.me/c/2000000001/1">Источник</a>',
+            '<a href="https://t.me/c/2000000001/1">В зелёной коробке</a>.',
         )
         data["items"] = [dict(text="Коробка на второй полке.", ids=[1], additional=True)]
         self.assertIn("второй полке", bot.render_answer(data, "private", {1}, CHAT, ""))
@@ -224,7 +224,7 @@ class Replies(unittest.TestCase):
                 self.agent, "ask_subq", side_effect=[bot.IncompleteAnswer("length"), (result, 100)]
             ),
         ):
-            self.assertIn("В музее.", self.agent.answer("group", "Где?"))
+            self.assertIn("В музее</a>.", self.agent.answer("group", "Где?"))
             search.assert_called_once()
 
     def test_string_id_no_retry(self):
@@ -257,7 +257,7 @@ class Replies(unittest.TestCase):
                     self.agent, "ask_subq", side_effect=[(bad, 100), (result, 100)]
                 ) as ask,
             ):
-                self.assertIn("В шкафу.", self.agent.answer("group", "Где фонарь?"))
+                self.assertIn("В шкафу</a>.", self.agent.answer("group", "Где фонарь?"))
                 search.assert_called_once()
                 self.assertEqual(ask.call_count, 2)
                 self.assertEqual(ask.call_args.args[1]["messages"][0]["message_id"], 1)
@@ -419,8 +419,8 @@ class Replies(unittest.TestCase):
             self.assertNotEqual(result, bot.UNAVAILABLE, "No answer received from SubQ")
         for word in ("музе", "19:30", "двор", '/3"', '/4"'):
             self.assertIn(word, result.lower())
-        for word in ("Лена", "Нина", "<details>"):
-            self.assertIn(word, result)
+        for word in ("Лена", "Нина", "<details>", "Источник"):
+            self.assertNotIn(word, result)
 
     def test_discussion(self):
         self.discussion("group")

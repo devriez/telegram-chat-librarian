@@ -23,9 +23,11 @@ from src.librarian.answers.evidence import matching_thread, verify
 from src.librarian.answers.reply_format import (
     NO_ANSWER,
     UNAVAILABLE,
+    link_key,
     message_url,
     plain,
     render_answer,
+    supplied_links,
 )
 from src.librarian.answers.reply_protocol import (
     AGENT_RULES,
@@ -322,6 +324,7 @@ class TelegramReplies:
         if not cleaned.searchable:
             return "Уточните тему вопроса без личных данных."
         turn = turn or Turn()
+        excluded = turn.excluded_urls | supplied_links(question)
         original = cleaned.masked
         question = turn.resolve(original)
         quoted = None
@@ -683,7 +686,6 @@ class TelegramReplies:
             cited = action["ids"] + [mid for item in action["items"] for mid in item["ids"]]
             if not cited or any(type(mid) is not int or mid not in evidence for mid in cited):
                 raise ValueError("Unverified citation")
-            authors = {originals[mid]: sources[mid].get("author_name") or "" for mid in evidence}
             official = {originals[mid]: sources[mid] for mid in evidence if "url" in sources[mid]}
             for item in [action, *action["items"]]:
                 item["ids"] = [originals[mid] for mid in item["ids"]]
@@ -694,7 +696,7 @@ class TelegramReplies:
                 evidence,
                 self.chat_id,
                 self.public_username,
-                authors=authors,
+                excluded=excluded,
                 official=official,
             )
             if public_requested and not any("url" in sources[mid] for mid in cited):
@@ -826,6 +828,11 @@ class TelegramReplies:
                 turn = self.memory.for_message(update["message"], self.username)
             else:
                 turn = self.memory.begin(key)
+        turn.excluded_urls = frozenset(
+            link_key(entity["url"])
+            for entity in update["message"].get("entities", [])
+            if entity.get("type") == "text_link" and entity.get("url")
+        )
         started = time.monotonic()
         try:
             deadline = queued + 45

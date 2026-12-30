@@ -4,6 +4,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ## Unreleased
 
+- Link retrieved facts inline without author labels, merge repeated facts and fold only long group replies.
+
 - Reject cut-off procedural summaries and flag common misapplications of general business criteria to liberal professions.
 
 - Search group history and relevant official documents together by default and include the liberal professions provision in residence permit searches.

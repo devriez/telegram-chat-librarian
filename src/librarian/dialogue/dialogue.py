@@ -59,6 +59,7 @@ class Turn:
 
     branch: Key | None = None
     quoted_id: int | None = None
+    excluded_urls: frozenset[str] = frozenset()
 
     def resolve(self, question: str) -> str:
         # Explicit titles and standalone questions start a new topic.

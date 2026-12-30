@@ -160,7 +160,8 @@ class ConversationTests(TestCase):
         self.assertEqual(self.ask.call_count, 3)
         self.assertIn("20 евро", self.ask.call_args.args[1]["facts"])
         self.assertIn("t.me/c/123/88", reply)
-        self.assertIn("</details><p>За троих", reply)
+        self.assertIn("</p><p>За троих", reply)
+        self.assertNotIn("<details>", reply)
 
     def test_unavailable_parent_is_not_copied(self):
         msg = message()

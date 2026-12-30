@@ -1,6 +1,7 @@
 """Offline checks for the group answer policy."""
 
 import os
+import re
 from collections import Counter
 from pathlib import Path
 from threading import Barrier
@@ -114,7 +115,7 @@ class AgentTests(TestCase):
             reply("Вход стоит 10 евро.", 1),
             question="Как получить билет?",
         )
-        self.assertIn("Вход стоит 10 евро.", result)
+        self.assertIn("Вход стоит 10 евро</a>.", result)
         self.assertNotIn("…", result)
         self.search.assert_called_once()
 
@@ -170,7 +171,9 @@ class AgentTests(TestCase):
 
     def test_omitted_catalogue_decision_requests_topics(self):
         result = self.run_case(
-            dict(action="search_chat"), dict(SEARCH, topics=[27]), reply("Ответ.", 1, 2)
+            dict(action="search_chat"),
+            dict(SEARCH, topics=[27]),
+            reply("Стоимость входа десять евро.", 1, 2),
         )
         self.search.assert_called_once()
         self.public.assert_called_once()
@@ -181,9 +184,12 @@ class AgentTests(TestCase):
         self.search.return_value = [
             dict(ROW, message_id=i, reply_to_message_id=None) for i in range(1, 4)
         ]
-        answer = self.run_case(dict(SEARCH, topics=[27]), reply("Ответ.", 2, 3, 4, 1))
+        answer = self.run_case(
+            dict(SEARCH, topics=[27]),
+            reply("Закажите билет, укажите дату, внесите оплату, сохраните квитанцию.", 2, 3, 4, 1),
+        )
         self.assertIn(DOC["url"], answer)
-        self.assertEqual(answer.count("t.me/c/"), 2)
+        self.assertEqual(answer.count("t.me/c/"), 3)
 
     def test_mixed(self):
         result = self.run_case(SEARCH, LAW, reply("Вход стоит 10 евро.", 1, 3))
@@ -541,8 +547,8 @@ class AgentTests(TestCase):
         self.assertEqual(len(messages), 40)
         self.assertEqual(messages[19]["reply_to_message_id"], 1)
         self.assertEqual(messages[39]["reply_to_message_id"], 21)
-        self.assertIn('/120">Источник</a>', answer)
-        self.assertIn('/220">Источник</a>', answer)
+        self.assertIn('/120">Ремонт за 3 дня</a>', answer)
+        self.assertIn('/220">Ремонт за 8 дней</a>', answer)
 
     def test_direct_retry_can_displace_a_neighbor(self):
         self.bot.source_limit = 20
@@ -643,8 +649,8 @@ class AgentTests(TestCase):
             experience_reply(("10 евро.", 1), ("15 евро.", 3)),
         )
         self.assertEqual(self.ask.call_count, 3)
-        self.assertIn('<li>10 евро. <a href="https://t.me/c/123/814">Источник</a></li>', answer)
-        self.assertIn('<li>15 евро. <a href="https://t.me/c/123/918">Источник</a></li>', answer)
+        self.assertIn('<li><a href="https://t.me/c/123/814">10 евро</a>.</li>', answer)
+        self.assertIn('<li><a href="https://t.me/c/123/918">15 евро</a>.</li>', answer)
         self.assertEqual(answer.count("<a "), 2)
 
     def test_bad_experience_items_never_render(self):
@@ -666,8 +672,10 @@ class AgentTests(TestCase):
         answer = self.run_case(
             dict(SEARCH, experience=True), experience_reply((detail, 1), (detail, 3))
         )
-        self.assertEqual(answer.count(detail), 2)
-        self.assertEqual(answer.count(">Источник</a>"), 2)
+        self.assertEqual(re.sub(r"<[^>]+>", "", answer).count(detail), 1)
+        self.assertEqual(answer.count("<a href="), 2)
+        self.assertIn("/814", answer)
+        self.assertIn("/918", answer)
         self.assertNotIn("…", answer)
 
     def test_experience_rewrite_cannot_switch_sources(self):
@@ -687,7 +695,7 @@ class AgentTests(TestCase):
             dict(experience_reply(("Вход стоил 10 евро.", 2)), ids=[1]),
         )
         self.assertIn("example.invalid/27", result)
-        self.assertIn('/814">Источник</a>', result)
+        self.assertIn('/814">Вход стоил 10 евро</a>', result)
         self.assertEqual(self.search.call_count, 2)
         self.public.assert_called_once()
 
@@ -699,4 +707,4 @@ class AgentTests(TestCase):
             )
             self.assertNotIn(heading, result)
             self.assertIn("Пример из обсуждения", result)
-            self.assertIn('/814">Источник</a>', result)
+            self.assertIn('/814">Вход стоил 10 евро</a>', result)

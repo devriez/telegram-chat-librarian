@@ -150,14 +150,13 @@ For larger sets the initial instructions request a selection across all
 speakers. Irrelevant sources need not be cited.
 
 After both experience lookups the model receives answer-only instructions
-instead of the search policy. Experience answers use a summary and one to
-six items. An oversized heading or a temporary source label in the heading
-triggers a neutral local heading. Each item must have one distinct current
-chat reference. The agent resolves temporary labels,
-masks each detail, validates supported facts against that item's source
-and keeps masked details in bounded dialogue memory. The group renderer
-places a local link after each example, retaining identical outcomes from
-different sources. Summary citations can also include official references.
+instead of the search policy. Experience items require distinct current
+chat references. The agent masks each detail and checks recognized facts
+against its source. The renderer merges identical facts, maps validated
+IDs to local Telegram links or retrieved official URLs and places links on
+literal phrases. It suppresses repeated URLs and links from the incoming
+text or Telegram link entities. Group folding uses visible text length.
+Private replies stay unfolded and include at most ten details.
 
 C records completed chat queries before emitting the standard history miss.
 An early no_answer on an ordinary group turn triggers local retrieval. Resolved

@@ -112,10 +112,11 @@ if the first has results. Temporary speaker numbers help distinguish authors
 and corrections. The answer should cite each relevant account. A follow-up
 that only needs arithmetic on prior dialogue can skip retrieval.
 
-Experience answers show a short conclusion and an expandable list of up to
-six examples. Each example ends with a link to its own group message. A
-missing or invalid message reference triggers a correction within the call
-budget. The bot can report no answer when no relevant example is available.
+Group replies stay fully visible through 280 characters. Longer replies
+collapse details under a short heading. Private replies show up to ten
+details without folding. Retrieved links appear on facts without author
+labels or a source list. Repeated links and links in the question are
+omitted. Each experience example requires its own current group reference.
 The bot verifies source IDs against current evidence and builds links locally.
 A masked answer can be rephrased once. All steps share the five-call SubQ
 limit and 45-second deadline. Private answers keep their existing access
