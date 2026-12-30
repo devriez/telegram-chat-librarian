@@ -68,6 +68,11 @@ def rank(vector=None, *, lexical=None, topics=(), years=()):
         for candidate in (choices if code == "elster_euer" else [code])
         for term in terms.split("|")
     ]
+    if 40 in topics:
+        # The general self-employment vector otherwise misses the liberal professions exception.
+        hints.extend(
+            ("aufenthg_2004_21", term) for term in ("freiberuflich", "wirtschaftliches Interesse")
+        )
     payload = json.dumps(hints).encode().hex()
     if lexical is not None:
         text = lexical.encode().hex()

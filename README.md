@@ -86,8 +86,11 @@ direct replies to the bot are excluded from indexing.
 
 The collector uses [UniversalAgent](src/librarian/answers/universal_agent.py) (C) for groups.
 Conversation is open to any topic. The catalog only limits public retrieval.
-The same policy can answer in one call, search the group, retrieve enabled
-official topics, or request both together. The model handles arithmetic
+For practical group questions, chat history is the primary source. A first
+law-only tool request also searches chat unless the user explicitly asks for
+an official rule without requesting chat history. Public results can supplement
+the answer. If only official evidence supports it after two chat searches, the
+bot notes the missing chat evidence. Simple conversation can skip retrieval. The model handles arithmetic
 directly without an independent calculation check. It has no web access.
 For a group history lookup, the first query uses the original locally cleaned
 question, including the masked subject of a follow-up when available.

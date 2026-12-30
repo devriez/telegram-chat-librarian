@@ -73,6 +73,54 @@ class AgentTests(TestCase):
         self.assertNotIn("fake", result)
         self.search.assert_not_called()
 
+    def test_practical_law_route_includes_chat_and_second_passage(self):
+        question = "как получить визу фрилансера в Германии?"
+        self.public.return_value = [dict(DOC, body="x" * 1300 + "freiberufliche Tätigkeit")]
+        result = self.run_case(
+            dict(LAW, topics=[40]), reply("Подготовьте документы.", 2, 1), question=question
+        )
+        self.assertEqual(self.search.call_args.args[1], question)
+        self.assertIn("freiberufliche", self.ask.call_args.args[1]["messages"][0]["body"])
+        self.assertIn("/814", result)
+        self.assertIn(DOC["url"], result)
+
+    def test_long_practical_summary_gets_a_shortening_attempt(self):
+        result = self.run_case(
+            SEARCH,
+            reply("Ответ. " * 50, 1),
+            reply("Вход стоит 10 евро.", 1),
+            question="Как получить билет?",
+        )
+        self.assertIn("Вход стоит 10 евро.", result)
+        self.assertNotIn("…", result)
+        self.search.assert_called_once()
+
+    def test_unrelated_official_document_is_optional(self):
+        result = self.run_case(LAW, reply("Вход стоит 10 евро.", 2), question="Как получить билет?")
+        self.assertIn("/814", result)
+        self.assertNotIn(DOC["url"], result)
+
+    def test_law_alone_retries_chat_without_inventing_examples(self):
+        self.search.return_value = []
+        result = self.run_case(
+            LAW,
+            reply("Правило.", 1),
+            dict(SEARCH, query="выдача"),
+            reply("Правило.", 1),
+            question="Как получить билет?",
+        )
+        self.assertEqual(self.search.call_count, 2)
+        self.assertIn(DOC["url"], result)
+        self.assertIn(agent.NO_ANSWER, result)
+        self.assertNotIn("t.me", result)
+
+    def test_practical_question_cannot_skip_search(self):
+        result = self.run_case(
+            reply("Не проверено."), reply("Вход стоит 10 евро.", 1), question="Как получить билет?"
+        )
+        self.search.assert_called_once()
+        self.assertIn("/814", result)
+
     def test_mixed(self):
         result = self.run_case(SEARCH, LAW, reply("Вход стоит 10 евро.", 1, 3))
         self.assertIn("t.me/c/123/814", result)
@@ -153,7 +201,7 @@ class AgentTests(TestCase):
 
     def test_unavailable_source(self):
         self.public.return_value = None
-        self.assertEqual(self.run_case(LAW), agent.routing.FAILED)
+        self.assertEqual(self.run_case(LAW, question="Что говорит закон?"), agent.routing.FAILED)
         self.ask.assert_called_once()
 
     def test_disabled_public(self):
@@ -241,7 +289,10 @@ class AgentTests(TestCase):
         self.assertEqual(self.run_case(dict(action="no_answer")), agent.UNAVAILABLE)
 
     def test_official_miss_does_not_trigger_chat(self):
-        self.assertEqual(self.run_case(LAW, dict(action="no_answer")), agent.routing.MISSING)
+        self.assertEqual(
+            self.run_case(LAW, dict(action="no_answer"), question="Что говорит закон?"),
+            agent.routing.MISSING,
+        )
         self.search.assert_not_called()
 
     def test_retry_masked_answer_without_echoing_draft(self):

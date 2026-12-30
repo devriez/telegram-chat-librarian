@@ -34,6 +34,12 @@ question — запрос. dialogue содержит предыдущие реп
 Если уточнение можно решить из dialogue (например, умножить цену входа на число
 гостей), ответь сразу без поиска с ids=[]. Новые факты о чате требуют поиска.
 Не добавляй вымышленные личные обстоятельства, адреса, даты или имена.
+Основной источник практического ответа — переписка группы. На вопрос «как получить»,
+«куда подать», «что подготовить» найди в чате реальные действия участников и дай
+краткий порядок шагов со ссылками. Для проверки правил дополни поиск через search_both.
+Отличай опыт от обязательных условий. Не заменяй инструкцию пересказом закона.
+Не ссылайся на случайные совпадения. Если после двух поисков практики нет, укажи
+только подтверждённое официальными источниками, не приписывая это участникам.
 Для конкретного предмета, события, названия клуба или опыта группы ищи даже
 без слова «чат». Первый поиск в чате: {"action":"search_chat"}.
 Бот сам ищет по исходному вопросу с учётом темы уточнения.
@@ -42,11 +48,14 @@ question — запрос. dialogue содержит предыдущие реп
 {"action":"search_chat","experience":true,"query":"название или синонимы темы"}.
 Бот выполнит оба поиска. Для search_both добавь те же experience и query.
 Для одного конкретного факта второй поиск нужен только при нехватке сведений.
-Для официальных правил и документов выбери 1–3 точных номера тем из каталога.
+Только при явном запросе закона или официальной нормы допустим один search_law
+без чата. Для правил и документов выбери 1–3 точных номера тем из каталога.
+Проверяй специальные нормы и исключения. Для свободных профессий различай
+freiberufliche Tätigkeit и предпринимательство, въездную визу и ВНЖ.
 Если просят ссылку на закон, выполни поиск и укажи ids. Ссылки добавит бот,
 не пиши URL и не заканчивай ответ вводной фразой перед ссылкой.
 {"action":"search_law","topics":[1]}
-Если нужны обе стороны, сразу запроси их вместе: {"action":"search_both","topics":[1]}.
+Если нужны обе стороны, в том числе для оформления виз и документов, сразу запроси их вместе: {"action":"search_both","topics":[1]}.
 Номер 1 в примерах замени подходящим. Официальный поиск возможен один раз.
 {"action":"get_message","message":1} — прочитай известный номер родителя.
 После первого поиска проверь, есть ли в messages ответ именно на заданный вопрос.
@@ -110,6 +119,11 @@ CHAT_MISS = re.compile(
 )
 
 
+PRACTICAL = re.compile(
+    r"^(?:(?:подскажите|пожалуйста|а)[, ]+)*(?:как (?:получить|оформить|подать|зарегистрировать)|куда (?:подать|обратиться)|"
+    r"какие документы (?:нужны|подготовить))\b",
+    re.I,
+)
 MISSING_DETAIL = re.compile(r"\bне (?:указан|упомянут|назван|сообщён|сообщен|найден)\w*\b", re.I)
 REPHRASE = (
     'Ответ не подтверждён. Верни {"action":"search_chat","query":"..."} '
@@ -176,6 +190,8 @@ class UniversalAgent(TelegramReplies):
         _, period = history_query(masked.searchable, now)
         history = bool(period[0] or conversation.HISTORY_REQUEST.search(masked.masked))
         official = bool(routing.OFFICIAL_REQUEST.search(masked.masked))
+        chat_first = history or not official
+        practical = chat_first and bool(PRACTICAL.search(masked.masked))
         context = dict(
             question=masked.masked,
             now=now.isoformat(),
@@ -214,7 +230,9 @@ class UniversalAgent(TelegramReplies):
                     ):
                         return
             rows[mid] = row
-            entry = dict(message_id=label(mid), body=row["body"][:1200])
+            # A public result joins two ranked passages. Keep the second provision visible.
+            limit = 1200 if mid > 0 else 2400
+            entry = dict(message_id=label(mid), body=row["body"][:limit])
             if mid > 0:
                 entry["sent_at"] = row.get("sent_at")
                 if parent := row.get("reply_to_message_id"):
@@ -325,6 +343,11 @@ class UniversalAgent(TelegramReplies):
                     return MASKED_REPLY
                 if experience and len(searches) == 1 and kind in ("answer", "no_answer"):
                     raise IncompleteAnswer(REPHRASE)
+                if kind == "answer" and practical and not searches:
+                    if remaining == 1:
+                        return UNAVAILABLE
+                    lookup(masked.searchable, None)
+                    continue
                 if kind == "answer":
                     text = conversation.parse_reply({"text": action.get("text")})
                     if TOPIC_REFUSAL.search(text):
@@ -351,6 +374,9 @@ class UniversalAgent(TelegramReplies):
                         if not rows and (searches or public):
                             return missing()
                         raise IncompleteAnswer("finish using current evidence")
+                    # A model-selected legal topic supplements a normal group lookup.
+                    if kind == "search_law" and not searches and chat_first:
+                        kind = "search_both"
                     query = None if kind == "search_law" else action.get("query", "")
                     ids = None if kind == "search_chat" else action.get("topics", [])
                     if (kind != "search_law" and query is None) or (
@@ -431,11 +457,17 @@ class UniversalAgent(TelegramReplies):
                             "по теме. Если других подходящих примеров нет, сохрани прежние."
                         )
                     needs_chat = (history or searches) and not any(i > 0 for i in cited)
-                    needs_law = (public or official) and not any(i < 0 for i in cited)
+                    needs_law = (official or public_failed) and not any(i < 0 for i in cited)
+                    if needs_chat and len(searches) == 1 and cited:
+                        raise IncompleteAnswer(REPHRASE)
                     if needs_chat and (not cited or len(searches) < 2):
                         raise IncompleteAnswer("chat evidence required or no_answer")
                     if needs_law and (not cited or not public or any(i < 0 for i in rows)):
                         raise IncompleteAnswer("official evidence required or no_answer")
+                    if len(text) > 280 and remaining > 1 and not items and rewrite_ids is None:
+                        raise IncompleteAnswer(
+                            "Сократи вывод до 280 символов. Сохрани шаги и ссылки."
+                        )
                     summary = clean(text).masked
                     if "[PII]" in summary or any("[PII]" in item["text"] for item in items):
                         if rewrite_ids is not None or remaining == 1:
