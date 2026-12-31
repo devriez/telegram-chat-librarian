@@ -39,6 +39,62 @@ class InlineTests(TestCase):
         self.assertEqual(re.sub("<[^>]+>", "", result).count("Вход по записи"), 1)
         self.assertNotRegex(result, "Анна|Источник|подробнее|<details>")
 
+    def test_repeated_suggestion_keeps_new_condition(self):
+        result = render(
+            "Искать советовали в чате Липа и в приложении Клён.",
+            [
+                dict(text="Подойдёт также приложение Клён.", ids=[1]),
+                dict(text="В чат пускают по приглашению.", ids=[1]),
+            ],
+        )
+        self.assertEqual(result.count("Клён"), 1)
+        self.assertIn("по приглашению", result)
+        self.assertEqual(result.count("href="), 1)
+
+    def test_keep_distinct_sources_conditions_and_negation(self):
+        result = render(
+            "Приложение Клён не подошло.",
+            [
+                dict(text="Подойдёт приложение Клён.", ids=[1]),
+                dict(text="Приложение Клён.", ids=[2]),
+                dict(text="В будни ждали 3 дня.", ids=[3]),
+                dict(text="В выходные ждали 7 дней.", ids=[4]),
+            ],
+        )
+        self.assertEqual(result.count("href="), 4)
+        self.assertEqual(result.count("Клён"), 3)
+        self.assertIn("3 дня", result)
+        self.assertIn("7 дней", result)
+
+    def test_concrete_preview_keeps_qualification_and_links(self):
+        result = render(
+            "Ждали четыре дня. Это один случай.",
+            [
+                dict(text="Ждали четыре дня.", ids=[1]),
+                dict(text="Ещё один случай. " + "А" * 250, ids=[2]),
+            ],
+        )
+        title = re.sub("<[^>]+>", "", result.split("</summary>")[0])
+        self.assertEqual(title, "Ждали четыре дня. Это один случай.")
+        self.assertEqual(re.sub("<[^>]+>", "", result).count("четыре дня"), 1)
+        self.assertEqual(result.count("href="), 2)
+
+    def test_generic_summary_promotes_first_verified_example(self):
+        data = dict(
+            found=True,
+            summary="Примеры из обсуждения",
+            ids=[],
+            items=[
+                dict(text="Первый ответ пришёл через неделю.", ids=[1]),
+                dict(text="Другой случай. " + "А" * 250, ids=[2]),
+            ],
+        )
+        result = render_answer(data, "group", {1, 2}, CHAT, "")
+        self.assertNotIn("из обсуждения", result)
+        self.assertIn("/123/1", result.split("</summary>")[0])
+        self.assertEqual(result.count("неделю"), 1)
+        self.assertIn("/123/2", result)
+
     def test_boundary_and_full_detail(self):
         self.assertNotIn("<details>", format_group("А" * 280))
         text = "Вход свободный. " + "Б" * 265

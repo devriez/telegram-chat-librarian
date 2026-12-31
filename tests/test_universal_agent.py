@@ -706,5 +706,6 @@ class AgentTests(TestCase):
                 dict(experience_reply(("Вход стоил 10 евро.", 1)), text=heading),
             )
             self.assertNotIn(heading, result)
-            self.assertIn("Пример из обсуждения", result)
+            self.assertNotIn("из обсуждения", result)
+            self.assertEqual(result.count("Вход стоил"), 1)
             self.assertIn('/814">Вход стоил 10 евро</a>', result)

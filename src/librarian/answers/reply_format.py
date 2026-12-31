@@ -93,6 +93,39 @@ def linked(text: str, references: list[tuple[str, str]], seen: set[str]) -> str:
     return "".join(pieces) + html.escape(text[cursor:])
 
 
+GENERIC_SUMMARY = re.compile(
+    r"(?:(?:вот )?примеры? из (?:обсуждения|чата|переписки)|"
+    r"по опыту участников(?: чата)?|опыт участников|подробности ответа|"
+    r"вот что (?:нашлось|пишут в чате))[.:!…]*",
+    re.I,
+)
+RECOMMENDATION = re.compile(
+    r"(?:(?:подойд[её]т|советовали|рекомендовали) (?:также |ещ[её] )?)?"
+    r"(приложение|сайт|чат|сервис) ([\w-]+)[.!]?",
+    re.I,
+)
+
+
+def repeated_detail(summary: str, detail: str) -> bool:
+    """Only collapse a complete restatement backed by the same source."""
+
+    def normalized(text: str) -> str:
+        return text.casefold().rstrip(".!")
+
+    if any(normalized(line) == normalized(detail) for line in re.split(r"(?<=[.!])\s+", summary)):
+        return True
+    match = RECOMMENDATION.fullmatch(detail)
+    if not match or not re.search(
+        r"\b(?:попробуйте|советовали|рекомендовали|подойд[её]т)\b", summary, re.I
+    ):
+        return False
+    if re.search(r"\b(?:не|нет|кроме|без|только|если)\b", summary, re.I):
+        return False
+    noun = match[1].casefold()
+    forms = "приложени[еи]" if noun == "приложение" else noun + "е?"
+    return bool(re.search(rf"\b{forms} {re.escape(match[2])}(?![\w-])", summary, re.I))
+
+
 def format_group(heading: str, details: list[str] | None = None) -> str:
     """Compare visible text, excluding Telegram markup and URL lengths."""
     lines = list(details or [])
@@ -106,7 +139,7 @@ def format_group(heading: str, details: list[str] | None = None) -> str:
             "<ul>" + "".join(f"<li>{line}</li>" for line in lines) + "</ul>" if lines else ""
         )
     # Prefer the first complete sentence. Never split a link or escaped entity.
-    for match in re.finditer(r"(?<=[.!?])\s+", heading):
+    for match in re.finditer(r"(?<=[.!?])\s+", heading if size(heading) > 280 else ""):
         first = heading[: match.start()]
         if (
             first.count("<a ") == first.count("</a>")
@@ -169,7 +202,24 @@ def render_answer(
             refs.append((url, phrase))
     if not facts or not any(item["ids"] for item in [answer, *items]):
         raise ValueError("Answer has no supporting message")
-    heading, *details = [linked(text, refs, seen) for text, refs in facts.values()]
+    entries = list(facts.values())
+    examples_only = (
+        group and len(entries) > 1 and not entries[0][1] and GENERIC_SUMMARY.fullmatch(summary)
+    )
+    if group and len(entries) > 1:
+        if examples_only:
+            entries.pop(0)
+        first, references = entries[0]
+        used = {url for url, _ in references}
+        entries = [entries[0]] + [
+            (text, refs)
+            for text, refs in entries[1:]
+            if not (refs and all(url in used for url, _ in refs) and repeated_detail(first, text))
+        ]
+    heading, *details = [linked(text, refs, seen) for text, refs in entries]
     if not group:
         return "\n".join([heading, *("• " + line for line in details)])
+    # Short peer examples need no boilerplate or arbitrary lead example.
+    if examples_only and details and sum(len(text) + 3 for text, _ in entries) <= 280:
+        return "<ul>" + "".join(f"<li>{line}</li>" for line in [heading, *details]) + "</ul>"
     return format_group(heading, details)

@@ -4,6 +4,8 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ## Unreleased
 
+- Lead group replies with the answer, keep short qualifications visible and omit repeated suggestions from the same source.
+
 - Omit redaction notices from group replies while preserving source validation.
 
 - Use local D ranking in the owner-only archive preview and preserve explicit euro amounts and reply context when filtering excerpts for SubQ.

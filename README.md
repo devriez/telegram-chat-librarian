@@ -113,7 +113,10 @@ and corrections. The answer should cite each relevant account. A follow-up
 that only needs arithmetic on prior dialogue can skip retrieval.
 
 Group replies stay fully visible through 280 characters. Longer replies
-collapse details under a short heading. Private replies show up to ten
+keep a direct answer and its key qualification visible above the details.
+Short examples can stand alone. Longer lists with a generic introduction
+lead with a cited example. Repeated recommendations from the same source
+are omitted when the wording can be matched safely. Private replies show up to ten
 details without folding. Retrieved links appear on facts without author
 labels or a source list. Repeated links and links in the question are
 omitted. Each experience example requires its own current group reference.

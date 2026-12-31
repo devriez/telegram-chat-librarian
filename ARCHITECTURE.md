@@ -168,7 +168,10 @@ chat references. The agent masks each detail and checks recognized facts
 against its source. The renderer merges identical facts, maps validated
 IDs to local Telegram links or retrieved official URLs and places links on
 literal phrases. It suppresses repeated URLs and links from the incoming
-text or Telegram link entities. Group folding uses visible text length.
+text or Telegram link entities. After source validation, group rendering removes generic uncited introductions
+and redundant same-source details. Short examples stay visible together.
+For long lists without a useful introduction, the first linked example becomes
+the preview. Group folding uses visible text length.
 Private replies stay unfolded and include at most ten details.
 
 C records completed chat queries before emitting the standard history miss.
