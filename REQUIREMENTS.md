@@ -45,7 +45,7 @@ before use with real data.
 Evaluate A, B and C against the same 100 synthetic group questions with
 fixed follow-up context. Compare verified answers, source selection, calls,
 latency and estimated spend. Review subjective responses separately. The
-[collector group agent](src/librarian/answers/universal_agent.py) is C. Keep B for comparison.
+[collector group agent](src/librarian/answers/universal_agent.py) defaults to C and supports scoped D. Keep B for comparison.
 Support general conversation on any topic regardless of the official
 catalog. Preserve private routing and access boundaries. [Offline safeguards](tests/test_universal_agent.py)
 cover invalid tools, links, claims, masking failure and the call ceiling.
@@ -158,6 +158,12 @@ and [bot developer terms](https://telegram.org/tos/bot-developers).
 | OPS-05 | Implemented | Check the local Voyage counter after every Voyage request on the VPS without idle polling. Notify the paired operator privately at 80%, 95% and 100%, combining crossed thresholds. Retry failed sends and suppress delivered warnings for the same cap. See [alert tests](scripts/deploy/test_voyage_alert.py). |
 
 [Usage tests](tests/test_usage.py) · [Deployment guide](README.md#vps-deployment)
+
+| Control | Status | Acceptance criteria |
+| --- | --- | --- |
+| OPS-06 | Implemented | [Group D](tests/test_live_d.py) uses the configured group only. Preserve filters, live replies and source links. [Pause](tests/test_collector_modes.py) answer generation across restarts without pausing collection or withdrawals. |
+| OPS-07 | Implemented | Keep [admission bounded](tests/test_answer_capacity.py) without waiting for answer capacity in the poller. Track [daily group aggregates](tests/test_daily.py) separately from preview and without individual quotas. Counts of distinct senders are estimates across restarts. |
+| OPS-08 | Partial | [Restore a synthetic dump](tests/test_recovery_drill.py) and apply a newer signed withdrawal before reopening search. Verify cascading deletion and group isolation. Verify actual backup coverage and freshness separately before a real cutover. |
 
 ## Acceptance and change control
 

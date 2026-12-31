@@ -104,7 +104,7 @@ class PreviewTests(TestCase):
             ),
         ):
             answer = self.bot.answer("group", "Где встреча?", turn=Turn(quoted_id=11))
-            self.assertTrue(search.call_args.kwargs["archive_preview"])
+            self.assertTrue(search.call_args.kwargs["rank_d"])
             self.assertEqual(search.call_args.args[0], SOURCE)
             read.assert_called_once_with(SOURCE, "322", include_author=True)
             self.assertIn("https://t.me/c/456/321", answer)

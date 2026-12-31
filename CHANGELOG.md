@@ -4,6 +4,9 @@ Changes are grouped by release. Entries under Unreleased describe work since the
 
 ## Unreleased
 
+- Support group-scoped D and an emergency answer pause that keeps privacy controls available.
+- Keep polling during answer overload and report daily group outcomes, latency and estimated spend locally.
+
 - Lead group replies with the answer, keep short qualifications visible and omit repeated suggestions from the same source.
 
 - Omit redaction notices from group replies while preserving source validation.

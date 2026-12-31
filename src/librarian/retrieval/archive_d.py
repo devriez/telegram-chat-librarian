@@ -1,4 +1,4 @@
-"""Agent D for the owner-only archive. All comparisons share one SQL snapshot."""
+"""Agent D for scoped group history. All comparisons share one SQL snapshot."""
 
 import json
 import re

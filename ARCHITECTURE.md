@@ -14,6 +14,21 @@ quote IDs. Confirmed deletions and opt-outs also purge archive history using
 a separate author digest. Ingestion and conversation keys remain local to the
 destination. Private requests have no archive route.
 
+The [collector](src/librarian/telegram/telegram_collect.py) reads local
+startup markers in the existing data mount. A scoped D opt-in requires
+existing privacy state. A reply pause skips answer and glossary workers
+while retaining collection, embeddings and private withdrawal controls.
+[Answer admission](src/librarian/answers/telegram_reply.py) never waits
+for a generation slot in the poller. Four accepted jobs and one busy notice
+share per-conversation ordering and withdrawal invalidation.
+
+[Daily statistics](src/librarian/usage/daily.py) coalesces numeric counters
+in a background writer to `daily.sqlite3`, keyed by UTC day and group or preview
+mode. Sender counts use in-memory group digests and reset on day changes,
+withdrawal or restart. Daily counters are independent of activity alerts.
+Timed-out jobs can settle late against the original admission day.
+See [group operations](README.md#group-operations) for recovery and limitations.
+
 ## Repository map
 
 Application modules use the `src.librarian` package from the project root
@@ -118,7 +133,7 @@ same revision and reject mismatches.
 
 ### Group agent
 
-For the owner-only archive preview, [D](src/librarian/retrieval/archive_d.py)
+For owner-only preview or a matching `live-d.chat` group, [D](src/librarian/retrieval/archive_d.py)
 extends the hybrid SQL query in one snapshot. It combines MiniLM similarity
 with inverse-frequency word prefix matches over eligible history. Up to three
 anchors within 78% of the best score (ten within 62% for multiple accounts)

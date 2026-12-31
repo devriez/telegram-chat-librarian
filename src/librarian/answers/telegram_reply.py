@@ -11,10 +11,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import datetime
-from functools import cached_property
+from functools import cached_property, partial
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock, Thread
+from typing import TYPE_CHECKING
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPSHandler, Request, build_opener, urlopen
 from zoneinfo import ZoneInfo
@@ -56,6 +57,9 @@ from src.librarian.telegram.archive_preview import ArchivePreview
 from src.librarian.telegram.health import Progress
 from src.librarian.usage import subq_usage
 from src.librarian.usage.activity import Activity, Ticket
+
+if TYPE_CHECKING:
+    from src.librarian.usage.daily import Daily, Sample
 
 
 def resolve_hermes_key(value, credentials_file):
@@ -250,6 +254,7 @@ def complete_subq(key, scope, effort, instructions, context, timeout, max_tokens
 
 class TelegramReplies:
     preview: ArchivePreview | None = None
+    daily: "Daily | None" = None
     usage_scope = "bot"
     activity: Activity | None = None
     progress: Progress | None = None
@@ -290,7 +295,7 @@ class TelegramReplies:
                 )
 
         self.answers = ThreadPoolExecutor(max_workers=2)
-        self.workers = ThreadPoolExecutor(max_workers=4)
+        self.workers = ThreadPoolExecutor(max_workers=5)  # Four replies and one busy notice.
         self.capacity = BoundedSemaphore(4)
         self._tails = {}
         self._tail_lock = Lock()
@@ -728,64 +733,95 @@ class TelegramReplies:
         self.generation += 1
         self.memory.clear()
 
+    @cached_property
+    def notice_capacity(self) -> BoundedSemaphore:
+        return BoundedSemaphore(1)
+
     def handle(self, update):
         routed = question_from(update, self.chat_id, self.username, self.private_enabled)
-        if not routed:
+        if not routed or not self.claim(update):
             return
-        print(f"[{update['update_id']}] Question accepted ({routed[0]})", flush=True)
+        mode, question = routed
+        message = update["message"]
         queued = time.monotonic()
-        self.capacity.acquire()
-        try:
-            if self.claim(update):
-                done = Event()
-                Thread(
-                    target=typing, args=(self.token, update["message"], done), daemon=True
-                ).start()
-                try:
-                    # The single Telegram poller submits updates in order. Only chain
-                    # deliveries within a conversation, never across users or topics.
-                    ticket = None
-                    if self.activity and routed != ("private", "/ping"):
-                        ticket = self.activity.start(update["message"]["from"]["id"])
-                    key = conversation_key(update["message"])
-                    finished = Event()
-                    with self._tail_lock:
-                        future = self.workers.submit(
-                            self.deliver,
-                            update,
-                            *routed,
-                            queued,
-                            done,
-                            self._tails.get(key),
-                            self.generation,
-                            ticket,
-                        )
-                        self._tails[key] = finished
-
-                    def release(_):
-                        finished.set()
-                        with self._tail_lock:
-                            if self._tails.get(key) is finished:
-                                del self._tails[key]
-
-                    future.add_done_callback(release)
-                    if self.progress:
-                        self.progress.track(future)
-                except BaseException:
-                    done.set()
-                    raise
-                future.add_done_callback(self.finished)
+        daily = self.daily if mode == "group" else None
+        # The poller also processes withdrawals. Never wait here for a model or
+        # Telegram slot. Allow only one outstanding busy notice during a burst.
+        busy = not self.capacity.acquire(blocking=False)
+        if busy:
+            print(f"Answer capacity exhausted ({mode}).", flush=True)
+            if daily:
+                daily.busy()
+            if not self.notice_capacity.acquire(blocking=False):
                 return
-        except BaseException:
-            self.capacity.release()
-            raise
-        self.capacity.release()
 
-    def finished(self, future):
-        self.capacity.release()
-        error = future.exception()
-        if error:
-            print(f"Answer worker failed ({type(error).__name__}).", flush=True)
+        slot = self.notice_capacity if busy else self.capacity
+        done = Event()
+        metric = None
+        try:
+            if busy:
+                send = partial(self._notify_busy, message, mode)
+            else:
+                print(f"[{update['update_id']}] Question accepted ({mode})", flush=True)
+                ticket = None
+                if self.activity and routed != ("private", "/ping"):
+                    ticket = self.activity.start(message["from"]["id"])
+                metric = daily.start(message["from"]["id"]) if daily else None
+                Thread(target=typing, args=(self.token, message, done), daemon=True).start()
+                send = partial(
+                    self.deliver, update, mode, question, queued, done, ticket=ticket, metric=metric
+                )
+
+            # Chain notices and answers only within the same conversation.
+            key = conversation_key(message)
+            finished = Event()
+            with self._tail_lock:
+                future = self.workers.submit(send, self._tails.get(key), self.generation)
+                self._tails[key] = finished
+        except BaseException:
+            done.set()
+            slot.release()
+            if metric:
+                metric.abort()
+            raise
+
+        def release(completed):
+            done.set()
+            finished.set()
+            with self._tail_lock:
+                if self._tails.get(key) is finished:
+                    del self._tails[key]
+            slot.release()
+            error = None if completed.cancelled() else completed.exception()
+            if metric and (error or completed.cancelled()):
+                metric.abort()
+            if error:
+                print(f"Answer worker failed ({type(error).__name__}).", flush=True)
+
+        future.add_done_callback(release)
+        if self.progress:
+            self.progress.track(future)
+
+    def _notify_busy(
+        self, message: dict, mode: str, previous: Event | None, generation: int
+    ) -> None:
+        if previous is not None:
+            previous.wait()
+        payload = {
+            "chat_id": message["chat"]["id"],
+            "reply_parameters": {"message_id": message["message_id"]},
+            "text": "Сейчас много вопросов. Попробуйте чуть позже.",
+        }
+        if message.get("is_topic_message") and message.get("message_thread_id"):
+            payload["message_thread_id"] = message["message_thread_id"]
+        with self.delivery_lock:
+            if generation != self.generation:
+                return
+            if mode == "group" and self.preview:
+                if not self.preview.permits(telegram, self.token, message):
+                    return
+                payload["protect_content"] = True
+            telegram(self.token, "sendMessage", payload)
 
     def claim(self, update):
         update_id = int(update["update_id"])
@@ -807,19 +843,20 @@ class TelegramReplies:
         previous=None,
         generation=None,
         ticket: Ticket | None = None,
+        metric: "Sample | None" = None,
     ):
         if generation is None:
             generation = self.generation
         if previous is not None:
             previous.wait()
-        if generation != self.generation:
-            if done is not None:
-                done.set()
-            return
         preview = self.preview if mode == "group" else None
-        if preview and not preview.permits(telegram, self.token, update["message"]):
+        if generation != self.generation or (
+            preview and not preview.permits(telegram, self.token, update["message"])
+        ):
             if done is not None:
                 done.set()
+            if metric:
+                metric.finish("suppressed", 0, time.monotonic() - queued)
             return
         key = conversation_key(update["message"]) if "from" in update["message"] else None
         turn = Turn()
@@ -833,27 +870,34 @@ class TelegramReplies:
             for entity in update["message"].get("entities", [])
             if entity.get("type") == "text_link" and entity.get("url")
         )
-        started = time.monotonic()
+        generation_started = None
+        usage = subq_usage.QuestionUsage()
+        error_code = ""
+        update_id = update["update_id"]
         try:
             deadline = queued + 45
             context = copy_context()
-            usage = subq_usage.QuestionUsage()
-            if ticket:
+            if ticket or metric:
                 context.run(subq_usage.current_question.set, usage)
-            future = self.answers.submit(
-                context.run,
-                self.answer,
-                mode,
-                question,
-                update["update_id"],
-                deadline=deadline,
-                turn=turn,
-            )
+
+            def generate() -> str:
+                nonlocal generation_started
+                generation_started = time.monotonic()
+                # The request may still be queued when a participant withdraws.
+                if generation != self.generation:
+                    return UNAVAILABLE
+                if generation_started >= deadline:
+                    raise TimeoutError
+                return self.answer(mode, question, update_id, deadline=deadline, turn=turn)
+
+            future = self.answers.submit(context.run, generate)
             if self.progress:
                 self.progress.track(future)
             # A timed-out worker may still settle a charge after delivery.
             if ticket and self.activity:
                 future.add_done_callback(lambda _: self.activity.finish(ticket, usage))
+            if metric:
+                future.add_done_callback(lambda _: metric.charge(usage))
             try:
                 answer = future.result(timeout=max(0, deadline - time.monotonic()))
             except TimeoutError:
@@ -868,6 +912,7 @@ class TelegramReplies:
             IndexError,
             subprocess.SubprocessError,
         ) as error:
+            error_code = "deadline" if isinstance(error, TimeoutError) else "worker"
             errno = f", errno={error.errno}" if isinstance(error, OSError) else ""
             print(
                 f"[{update['update_id']}] Agent answer failed ({type(error).__name__}{errno}).",
@@ -879,7 +924,10 @@ class TelegramReplies:
             if done is not None:
                 done.set()
         failed = answer == UNAVAILABLE
+        outcome = "suppressed"
         sending = time.monotonic()
+        # Snapshot once. A worker can start just as its caller times out.
+        started = min(generation_started or sending, sending)
         message = update["message"]
         payload = {
             "chat_id": message["chat"]["id"],
@@ -931,6 +979,14 @@ class TelegramReplies:
                             ]
                         }
                     telegram(self.token, "sendMessage", payload)
+                if failed or usage.reason:
+                    outcome = error_code or usage.reason or "unavailable"
+                elif answer in (NO_ANSWER, routing.MISSING):
+                    outcome = "missing"
+                elif answer == routing.FAILED:
+                    outcome = "search"
+                else:
+                    outcome = "answered"
                 if key and not failed and question != "/ping":
                     mid = (
                         sent.get("message_id")
@@ -941,6 +997,7 @@ class TelegramReplies:
                     self.memory.commit(key, turn, branch)
         except (OSError, ValueError, KeyError) as error:
             failed = True
+            outcome = "delivery"
             # Delivery may already have succeeded if the connection dropped after sending.
             print(
                 f"[{update['update_id']}] Telegram answer delivery failed ({telegram_error(error)}).",
@@ -949,6 +1006,8 @@ class TelegramReplies:
             )
         finally:
             end = time.monotonic()
+            if metric:
+                metric.finish(outcome, started - queued, end - queued)
             try:
                 if not (mode == "private" and question == "/ping"):
                     subq_usage.question(end - queued, failed, not failed and answer == NO_ANSWER)

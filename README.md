@@ -84,7 +84,7 @@ bot in a reply to another participant uses the searchable local copy of that
 message when available. The bot ignores raw Telegram quotes. Mentions and
 direct replies to the bot are excluded from indexing.
 
-The collector uses [UniversalAgent](src/librarian/answers/universal_agent.py) (C) for groups.
+The collector uses [UniversalAgent](src/librarian/answers/universal_agent.py) for groups. C is the default. See [group operations](#group-operations) for D.
 Conversation is open to any topic. The catalog only limits public retrieval.
 For factual group questions the bot searches chat and enabled public documents
 in parallel when the topic is covered. The model can cite either or both based
@@ -302,6 +302,49 @@ action and previous state. Cancel, opening another menu, a restart or ten minute
 of inactivity invalidates the pending button. Open `/privacy` to start again.
 Menu interactions bypass indexing and model calls. If registration fails, check
 the collector log and use the slash commands directly.
+
+## Group operations
+
+The collector reads local controls at startup from the bot data directory
+(`.bot-data` locally or `.vps-data` on the VPS). Neither control changes the
+Telegram destination. Keep the existing group setting and a single poller.
+
+- **Pause answers** by creating an empty `replies.paused` file and restarting
+  the bot service. Resume by moving the file outside the data directory and
+  restarting. The pause survives deployments. Ingestion, embeddings, privacy
+  commands and preview deletions stay active. Automatic glossary updates
+  stop too. Previously submitted requests can still incur charges.
+- **Use D in the configured group** by writing its exact negative decimal
+  chat ID to `live-d.chat` and restarting. D requires the existing author
+  key and signed withdrawal ledger, and rejects a conflicting destination
+  or simultaneous archive preview. Remove the marker and restart to return
+  to C. D keeps live parent reads, excerpt filtering and local citations.
+  It never joins Telegram groups or imports history. Old and new messages
+  must share the same database and enabled source. Before switching, reconcile
+  withdrawals, including any preview pauses, check the export gap, private
+  invitation settings and link destinations. Archive staging stays isolated.
+- **Inspect group statistics** with
+  `docker compose exec -T bot python -m src.librarian.usage.daily` using
+  the active Compose project. The local report separates preview and regular
+  group traffic. It excludes private requests. UTC rows include accepted and
+  busy counts, peak outstanding requests, outcomes, retry and cost estimates,
+  calls with unknown usage, mean duration and queue and total latency percentiles
+  rounded up to seconds. Absent counters are zero. Count senders reaching
+  1, 2, 6, 11 or 31 accepted questions using the cumulative fields
+  `senders`, `two_plus`, `six_plus`, `eleven_plus`, `over_30`. A restart or
+  privacy reset can count a returning sender again. Aggregate writes are
+  best effort. Use the spending ledgers for budget checks.
+- **Handle bursts** with four admitted questions and two generation workers.
+  A full queue allows one outstanding busy notice. Further excess questions
+  count as busy and are discarded without retry. There is no sender quota.
+
+Rehearse recovery locally with a cached `pgvector/pgvector:pg17` Docker image
+and `RUN_RECOVERY_DRILL=1 .venv/bin/python -m unittest discover -s tests -p test_recovery_drill.py`.
+This uses synthetic data in a networkless disposable container. For a real
+restore, keep all consumers stopped, verify the backup and latest independent
+key and signed ledgers, apply withdrawals to each restored group, verify
+removed messages and vectors, then enable search. A synthetic drill cannot
+establish freshness or completeness of a production backup.
 
 ## Owner-only archive preview
 

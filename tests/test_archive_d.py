@@ -1,4 +1,4 @@
-"""Offline checks for owner-only archive evidence."""
+"""Offline checks for Agent D evidence."""
 
 import unittest
 from unittest.mock import patch
@@ -28,13 +28,13 @@ class ArchiveDTests(unittest.TestCase):
             patch.object(semantic_search, "psql", return_value="[]") as db,
         ):
 
-            def query(preview):
+            def query(rank_d):
                 semantic_search.search(
                     -100123,
                     "Сколько стоит билет?",
                     "2026-01-01T00:00Z",
                     "2026-02-01T00:00Z",
-                    archive_preview=preview,
+                    rank_d=rank_d,
                 )
                 sql = db.call_args.args[0]
                 for clause in (

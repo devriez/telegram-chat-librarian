@@ -75,7 +75,7 @@ def search(
     min_similarity=MIN_SIMILARITY,
     include_authors=False,
     log_prefix="",
-    archive_preview=False,
+    rank_d=False,
 ):
     query = validate_search(query, since, until)
     if not 0 <= float(min_similarity) <= 1:
@@ -107,7 +107,7 @@ def search(
         SELECT COALESCE(json_agg(ranked ORDER BY similarity DESC, sent_at DESC,
                                  message_id DESC), '[]') FROM ranked;
     """
-    use_d = archive_preview and hybrid and bool(vectors)
+    use_d = rank_d and hybrid and bool(vectors)
     if hybrid:
         final_query = f"""
         , lexical AS (

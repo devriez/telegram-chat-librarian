@@ -25,6 +25,7 @@ from src.librarian.privacy.redaction import RedactionError
 from src.librarian.retrieval.archive_d import excerpt, normalize_services
 from src.librarian.retrieval.history_dates import history_query
 from src.librarian.retrieval.semantic_search import read_message, search
+from src.librarian.usage import subq_usage
 
 POLICY = """
 Ты русскоязычный собеседник в Telegram. Верни одно действие JSON без пояснений.
@@ -266,21 +267,39 @@ def answer_items(action: dict, originals: dict, rows: dict, experience: bool) ->
 
 class UniversalAgent(TelegramReplies):
     source_limit: int = 40
+    live_d: bool = False
 
     def answer(self, mode, question, update_id=None, *, deadline=None, turn=None):
         if mode != "group":
             return super().answer(mode, question, update_id, deadline=deadline, turn=turn)
         try:
-            return self.group_answer(
+            answer = self.group_answer(
                 question,
                 turn or Turn(),
                 deadline if deadline is not None else time.monotonic() + 45,
             )
-        except (OSError, ValueError, RedactionError):
+            if answer == MASKED_REPLY:
+                subq_usage.failure("masking")
+            return answer
+        except (OSError, ValueError, RedactionError) as error:
+            if isinstance(error, RedactionError):
+                reason = "masking"
+            elif isinstance(error, TimeoutError) or isinstance(
+                getattr(error, "reason", None), TimeoutError
+            ):
+                reason = "timeout"
+            elif isinstance(error, ValueError):
+                reason = "validation"
+            elif str(error) == "SubQ budget check failed":
+                reason = "budget"
+            else:
+                reason = "transport"
+            subq_usage.failure(reason)
             return UNAVAILABLE
 
     def group_answer(self, question: str, turn: Turn, deadline: float) -> str:
         source = self.preview.source if self.preview else self.chat_id
+        use_d = self.preview is not None or self.live_d
         masked = clean(question)
         if not masked.searchable:
             return "Уточните тему вопроса."
@@ -338,7 +357,7 @@ class UniversalAgent(TelegramReplies):
                     ):
                         return
             body = row["body"]
-            if mid > 0 and self.preview:
+            if mid > 0 and use_d:
                 body = excerpt(body)
                 if not body:
                     return
@@ -390,16 +409,14 @@ class UniversalAgent(TelegramReplies):
                     raise IncompleteAnswer(REPHRASE)
 
                 def local():
-                    if self.preview:
-                        return search(
-                            source,
-                            query,
-                            *period,
-                            hybrid=True,
-                            include_authors=True,
-                            archive_preview=True,
-                        )
-                    return search(source, query, *period, hybrid=True, include_authors=True)
+                    return search(
+                        source,
+                        query,
+                        *period,
+                        hybrid=True,
+                        include_authors=True,
+                        **({"rank_d": True} if use_d else {}),
+                    )
 
             if ids is not None:
                 if public or not self.knowledge_enabled:
@@ -452,6 +469,7 @@ class UniversalAgent(TelegramReplies):
         for remaining in range(5, 0, -1):
             seconds = deadline - time.monotonic()
             if seconds <= 0:
+                subq_usage.failure("deadline")
                 return UNAVAILABLE
             context["calls_left"] = remaining
             if experience:
@@ -470,7 +488,7 @@ class UniversalAgent(TelegramReplies):
                         instructions += SECTION_21
                 if not experience:
                     instructions += INLINE_POLICY
-                if self.preview and searches:
+                if use_d and searches:
                     instructions += (
                         "\nЧитай прямой ответ вместе с вопросом по reply_to_message_id. "
                         "Сохраняй суммы, сроки, варианты и условия, отличай мнения от правил. "
@@ -482,6 +500,7 @@ class UniversalAgent(TelegramReplies):
                     raise IncompleteAnswer("expected object")
                 kind = action.get("action")
                 if time.monotonic() >= deadline:
+                    subq_usage.failure("deadline")
                     return UNAVAILABLE
                 if rewrite_ids is not None and kind != "answer":
                     return MASKED_REPLY
@@ -489,6 +508,7 @@ class UniversalAgent(TelegramReplies):
                     raise IncompleteAnswer(REPHRASE)
                 if kind == "answer" and practical and not searches:
                     if remaining == 1:
+                        subq_usage.failure("attempts")
                         return UNAVAILABLE
                     if self.knowledge_enabled and not public:
                         raise IncompleteAnswer(
@@ -542,6 +562,7 @@ class UniversalAgent(TelegramReplies):
                         experience = True
                         context["experience"] = True
                         if time.monotonic() >= deadline:
+                            subq_usage.failure("deadline")
                             return UNAVAILABLE
                         lookup(query, None)
                     if not rows and (
@@ -550,6 +571,7 @@ class UniversalAgent(TelegramReplies):
                         return missing()
                 elif kind == "get_message":
                     if remaining == 1:
+                        subq_usage.failure("attempts")
                         return UNAVAILABLE
                     ref = action.get("message")
                     if (
@@ -705,5 +727,8 @@ class UniversalAgent(TelegramReplies):
             except IncompleteAnswer as error:
                 if rewrite_ids is not None:
                     return MASKED_REPLY
+                if remaining > 1:
+                    subq_usage.retry()
                 context["steps"].append({"error": str(error)})
+        subq_usage.failure("attempts")
         return UNAVAILABLE

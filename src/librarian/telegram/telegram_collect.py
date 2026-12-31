@@ -144,6 +144,17 @@ def _write(row, status, body="", search_body=""):
     """)
 
 
+def live_d_enabled(chat_id: int, preview: ArchivePreview | None) -> bool:
+    # Bind the opt-in to a single destination, even if the environment changes.
+    try:
+        destination = (DATA_DIR / "live-d.chat").read_text().strip()
+    except FileNotFoundError:
+        return False
+    if preview or destination != str(chat_id):
+        raise ValueError("Check the live D destination and archive preview settings")
+    return True
+
+
 def collect(chat_id, *, answer=False, embeddings=False):
     token = setting("TELEGRAM_COLLECTOR_TOKEN")
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
@@ -154,8 +165,16 @@ def collect(chat_id, *, answer=False, embeddings=False):
     psql((ROOT / "db/migrations/08-glossary.sql").read_text())
     psql((ROOT / "db/migrations/09-knowledge.sql").read_text())
     psql((ROOT / "db/migrations/11-topic-vectors.sql").read_text())
+    preview = ArchivePreview.load(DATA_DIR, chat_id) if answer else None
+    paused = (DATA_DIR / "replies.paused").exists()
+    answer = answer and not paused
+    if paused:
+        print("Answers and automatic glossary updates paused.", flush=True)
+    live_d = live_d_enabled(chat_id, preview)
+    if live_d and not (DATA_DIR / "author.secret").is_file():
+        raise SystemExit("Restore the group author key before enabling D")
     secret = author_secret()
-    with withdrawals.ledger(DATA_DIR, chat_id, secret, initialize=True) as cutoffs:
+    with withdrawals.ledger(DATA_DIR, chat_id, secret, initialize=not live_d) as cutoffs:
         if cutoffs:
             psql(withdrawals.purge_sql(chat_id, cutoffs))
     from src.librarian.answers.telegram_reply import telegram
@@ -163,7 +182,6 @@ def collect(chat_id, *, answer=False, embeddings=False):
 
     activity_path = DATA_DIR / "activity.sqlite3"
     activity.cleanup(activity_path, cutoffs)
-    preview = ArchivePreview.load(DATA_DIR, chat_id) if answer else None
     if preview:
         with withdrawals.ledger(DATA_DIR, preview.source, secret) as exclusions:
             if exclusions:
@@ -172,10 +190,15 @@ def collect(chat_id, *, answer=False, embeddings=False):
     replies = None
     if answer:
         from src.librarian.answers.universal_agent import UniversalAgent
+        from src.librarian.usage import daily
 
         psql((ROOT / "db/migrations/05-telegram-replies.sql").read_text())
         activity_socket = DATA_DIR / "activity.sock"
         replies = UniversalAgent(token, chat_id, setting, preview=preview)
+        replies.live_d = live_d
+        replies.daily = daily.Daily(secret, chat_id, preview=bool(preview))
+        if live_d:
+            print("Group search D enabled.", flush=True)
         if preview:
             print("Owner-only archive preview enabled.", flush=True)
         replies.progress = progress
@@ -209,7 +232,7 @@ def collect(chat_id, *, answer=False, embeddings=False):
         worker = Thread(target=run, args=(chat_id,), name="embeddings", daemon=True)
         worker.start()
         print("Embedding worker started.", flush=True)
-    if setting("GLOSSARY_AUTO") == "1":
+    if not paused and setting("GLOSSARY_AUTO") == "1":
         from src.librarian.glossary.update import schedule
 
         Thread(target=schedule, args=(chat_id,), name="glossary", daemon=True).start()
@@ -233,6 +256,8 @@ def collect(chat_id, *, answer=False, embeddings=False):
                 except (OSError, ValueError, subprocess.CalledProcessError):
                     raise SystemExit("Archive privacy cleanup pending.") from None
             with withdrawals.ledger(DATA_DIR, chat_id, secret, (key, cutoff, mode)) as cutoffs:
+                if replies:
+                    replies.daily.forget(key)
                 if replies and replies.activity:
                     replies.activity.forget(key)
                 else:

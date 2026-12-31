@@ -20,9 +20,21 @@ class QuestionUsage:
     tokens: int = 0
     cost: int = 0
     pending: int = 0
+    reason: str = ""
+    retries: int = 0
 
 
 current_question: ContextVar[QuestionUsage | None] = ContextVar("current_question", default=None)
+
+
+def failure(reason: str) -> None:
+    if usage := current_question.get():
+        usage.reason = reason
+
+
+def retry() -> None:
+    if usage := current_question.get():
+        usage.retries += 1
 
 
 def limit():
