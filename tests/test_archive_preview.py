@@ -133,6 +133,13 @@ class PreviewTests(TestCase):
             self.assertEqual(messages[1]["reply_to_message_id"], messages[0]["message_id"])
             self.assertIn("12500", answer)
 
+    def test_public_service_name_still_passes_through_detector(self):
+        with patch.object(
+            agent, "clean", return_value=CleanText("WG-Gesucht [PII]", "WG-Gesucht")
+        ) as detector:
+            self.assertEqual(agent.clean_reply("WG GESUCHT @example"), "WG-Gesucht [PII]")
+            detector.assert_called_once_with("WG-Gesucht @example")
+
     def test_omit_masking_commentary(self):
         for phrase in ("со скрытыми данными", "название скрыто", "данные были обезличены"):
             with (

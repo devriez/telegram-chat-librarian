@@ -128,4 +128,10 @@ def excerpt(body: str) -> str:
         return "[PII]"
 
     masked = NUMBER.sub(replace, CONTACT.sub("[PII]", body))
-    return "" if EMPTY_SUGGESTION.fullmatch(masked.strip()) else masked
+    if EMPTY_SUGGESTION.fullmatch(masked.strip()):
+        return ""
+    return normalize_services(masked)
+
+
+def normalize_services(text: str) -> str:
+    return re.sub(r"\bWG[ -]GESUCHT\b", "WG-Gesucht", text, flags=re.I)

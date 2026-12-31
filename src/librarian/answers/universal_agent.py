@@ -22,7 +22,7 @@ from src.librarian.knowledge import routing
 from src.librarian.knowledge.topics import MENU, topic
 from src.librarian.privacy.local_redactor import clean
 from src.librarian.privacy.redaction import RedactionError
-from src.librarian.retrieval.archive_d import excerpt
+from src.librarian.retrieval.archive_d import excerpt, normalize_services
 from src.librarian.retrieval.history_dates import history_query
 from src.librarian.retrieval.semantic_search import read_message, search
 
@@ -215,6 +215,12 @@ REFERENCE_LABEL = re.compile(
 )
 
 
+def clean_reply(text: str) -> str:
+    # Normalize the public app name before Nym, which can read all caps as a person.
+    # Always run the full detector and never restore any already masked span.
+    return clean(normalize_services(text)).masked
+
+
 def answer_items(action: dict, originals: dict, rows: dict, experience: bool) -> list[dict]:
     items = action.get("items")
     if not isinstance(items, list) or not items or len(items) > len(rows):
@@ -235,7 +241,7 @@ def answer_items(action: dict, originals: dict, rows: dict, experience: bool) ->
         if len(text) > 220 or REFERENCE_LABEL.search(text) or not plain(text).strip():
             raise IncompleteAnswer("Пример до 220 знаков без номеров источников и авторов.")
         result.append(
-            dict(text=clean(text).masked, ids=[originals[ref]], anchors=[item.get("anchor", "")])
+            dict(text=clean_reply(text), ids=[originals[ref]], anchors=[item.get("anchor", "")])
         )
     return result
 
@@ -627,7 +633,7 @@ class UniversalAgent(TelegramReplies):
                         raise IncompleteAnswer(
                             "Сократи вывод до 280 символов. Сохрани шаги и ссылки."
                         )
-                    summary = clean(text).masked
+                    summary = clean_reply(text)
                     if MASK_NOTICE.search(summary) or any(
                         MASK_NOTICE.search(item["text"]) for item in items
                     ):
