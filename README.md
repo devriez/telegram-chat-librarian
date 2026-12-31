@@ -118,6 +118,7 @@ details without folding. Retrieved links appear on facts without author
 labels or a source list. Repeated links and links in the question are
 omitted. Each experience example requires its own current group reference.
 The bot verifies source IDs against current evidence and builds links locally.
+Group replies omit comments about redactions and unnamed alternatives.
 A masked answer can be rephrased once. All steps share the five-call SubQ
 limit and 45-second deadline. Private answers keep their existing access
 checks and source policy. B remains available for local comparisons.

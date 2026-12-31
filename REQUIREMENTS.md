@@ -68,6 +68,7 @@ answer markers. Preserve previous trial outputs.
 
 ## Search and evidence
 
+Omit masking commentary in group answers and keep citation checks on retry.
 For TG-09 only, use D for scoped archive lookup. Respect source and time
 boundaries, keep actual Reply metadata, allow same-topic inference without
 creating links and retain keyword fallback. Preserve explicit euro prices

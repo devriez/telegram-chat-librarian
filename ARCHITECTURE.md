@@ -175,6 +175,7 @@ C records completed chat queries before emitting the standard history miss.
 An early no_answer on an ordinary group turn triggers local retrieval. Resolved
 follow-ups supply the masked subject. A small text guard catches common
 Russian miss claims in direct replies but cannot recognize every paraphrase.
+Common Russian masking notices trigger the same guard as literal PII markers.
 A masked draft gets at most one rewrite within the existing call budget.
 Only the original context, validated temporary IDs and a generic instruction
 are available for the retry. The draft stays out of dialogue and retry inputs.

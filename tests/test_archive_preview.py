@@ -133,6 +133,31 @@ class PreviewTests(TestCase):
             self.assertEqual(messages[1]["reply_to_message_id"], messages[0]["message_id"])
             self.assertIn("12500", answer)
 
+    def test_omit_masking_commentary(self):
+        for phrase in ("со скрытыми данными", "название скрыто", "данные были обезличены"):
+            with (
+                self.subTest(phrase=phrase),
+                patch.object(agent, "clean", side_effect=lambda text: CleanText(text, text)),
+                patch.object(agent, "search", return_value=[dict(message_id=321, body="В музее.")]),
+                patch.object(
+                    self.bot,
+                    "ask_subq",
+                    side_effect=[
+                        (dict(action="search_chat"), 0),
+                        (
+                            dict(action="answer", text=f"В музее. Ещё вариант, {phrase}.", ids=[1]),
+                            0,
+                        ),
+                        (dict(action="answer", text="В музее.", ids=[1]), 0),
+                    ],
+                ) as ask,
+            ):
+                answer = self.bot.answer("group", "Где встреча?")
+                self.assertIn("/321", answer)
+                self.assertNotIn(phrase, answer)
+                self.assertNotIn(phrase, str(ask.call_args.args[1]))
+        self.assertIsNone(agent.MASK_NOTICE.search("Как открыть скрытые файлы?"))
+
     def test_archive_confirmation_is_bound_to_source(self):
         secret = b"x" * 32
         change = Mock()
