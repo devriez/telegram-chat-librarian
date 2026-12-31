@@ -15,6 +15,11 @@ class ArchiveDTests(unittest.TestCase):
             "[PII] евро [PII] [PII] [PII]",
         )
 
+    def test_skip_only_empty_suggestions(self):
+        for text in ("Вот ещё можно: [PII]", "И ещё: https://example.invalid", "[PII] [PII]"):
+            self.assertEqual(archive_d.excerpt(text), "")
+        self.assertEqual(archive_d.excerpt("В музее: [PII]"), "В музее: [PII]")
+
     def test_lookup_policy(self):
         self.assertEqual(archive_d.prefixes("Кто платил за билеты и билет?"), ["биле", "плат"])
         with (

@@ -112,6 +112,14 @@ NUMBER = re.compile(r"(?<!\w)\d{5,}(?!\w)")
 EURO = re.compile(r"(?i)[ \u00a0\u202f]*(?:евро\b|eur(?:o)?\b|€)")
 
 
+# A link-only suggestion is not evidence for an additional option.
+EMPTY_SUGGESTION = re.compile(
+    r"(?:(?:вот|а|и|тут|здесь|там|ещ[её]|также|можно|вариант|посмотрите|попробуйте|ссылка)\b[\s:,.!–—-]*)*"
+    r"(?:\[PII\][\s:,.!–—-]*)+",
+    re.I,
+)
+
+
 def excerpt(body: str) -> str:
     def replace(match: re.Match) -> str:
         value = match.group()
@@ -119,4 +127,5 @@ def excerpt(body: str) -> str:
             return value
         return "[PII]"
 
-    return NUMBER.sub(replace, CONTACT.sub("[PII]", body))
+    masked = NUMBER.sub(replace, CONTACT.sub("[PII]", body))
+    return "" if EMPTY_SUGGESTION.fullmatch(masked.strip()) else masked

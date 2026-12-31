@@ -313,12 +313,14 @@ class UniversalAgent(TelegramReplies):
                         < datetime.fromisoformat(period[1])
                     ):
                         return
-            rows[mid] = row
-            # A public result joins two ranked passages. Keep the second provision visible.
-            limit = 1200 if mid > 0 else 2400
             body = row["body"]
             if mid > 0 and self.preview:
                 body = excerpt(body)
+                if not body:
+                    return
+            rows[mid] = row
+            # A public result joins two ranked passages. Keep the second provision visible.
+            limit = 1200 if mid > 0 else 2400
             entry = dict(message_id=label(mid), body=body[:limit])
             if mid > 0:
                 entry["sent_at"] = row.get("sent_at")
