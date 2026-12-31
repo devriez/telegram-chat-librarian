@@ -104,10 +104,34 @@ class PreviewTests(TestCase):
             ),
         ):
             answer = self.bot.answer("group", "Где встреча?", turn=Turn(quoted_id=11))
+            self.assertTrue(search.call_args.kwargs["archive_preview"])
             self.assertEqual(search.call_args.args[0], SOURCE)
             read.assert_called_once_with(SOURCE, "322", include_author=True)
             self.assertIn("https://t.me/c/456/321", answer)
             self.assertNotIn("testgroup", answer)
+
+    def test_amount_and_reply_survive_preview(self):
+        rows = [
+            dict(message_id=321, body="Сколько стоит билет?"),
+            dict(message_id=322, body="12500 евро со скидкой. @example", reply_to_message_id=321),
+        ]
+        with (
+            patch.object(agent, "clean", side_effect=lambda text: CleanText(text, text)),
+            patch.object(agent, "search", return_value=rows),
+            patch.object(
+                self.bot,
+                "ask_subq",
+                side_effect=[
+                    (dict(action="search_chat"), 0),
+                    (dict(action="answer", text="Со скидкой 12500 евро.", ids=[2]), 0),
+                ],
+            ) as ask,
+        ):
+            answer = self.bot.answer("group", "Сколько стоит билет?")
+            messages = ask.call_args.args[1]["messages"]
+            self.assertEqual(messages[1]["body"], "12500 евро со скидкой. [PII]")
+            self.assertEqual(messages[1]["reply_to_message_id"], messages[0]["message_id"])
+            self.assertIn("12500", answer)
 
     def test_archive_confirmation_is_bound_to_source(self):
         secret = b"x" * 32

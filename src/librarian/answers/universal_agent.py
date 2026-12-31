@@ -22,6 +22,7 @@ from src.librarian.knowledge import routing
 from src.librarian.knowledge.topics import MENU, topic
 from src.librarian.privacy.local_redactor import clean
 from src.librarian.privacy.redaction import RedactionError
+from src.librarian.retrieval.archive_d import excerpt
 from src.librarian.retrieval.history_dates import history_query
 from src.librarian.retrieval.semantic_search import read_message, search
 
@@ -296,7 +297,10 @@ class UniversalAgent(TelegramReplies):
             rows[mid] = row
             # A public result joins two ranked passages. Keep the second provision visible.
             limit = 1200 if mid > 0 else 2400
-            entry = dict(message_id=label(mid), body=row["body"][:limit])
+            body = row["body"]
+            if mid > 0 and self.preview:
+                body = excerpt(body)
+            entry = dict(message_id=label(mid), body=body[:limit])
             if mid > 0:
                 entry["sent_at"] = row.get("sent_at")
                 if parent := row.get("reply_to_message_id"):
@@ -341,6 +345,15 @@ class UniversalAgent(TelegramReplies):
                     raise IncompleteAnswer(REPHRASE)
 
                 def local():
+                    if self.preview:
+                        return search(
+                            source,
+                            query,
+                            *period,
+                            hybrid=True,
+                            include_authors=True,
+                            archive_preview=True,
+                        )
                     return search(source, query, *period, hybrid=True, include_authors=True)
 
             if ids is not None:
@@ -412,6 +425,13 @@ class UniversalAgent(TelegramReplies):
                         instructions += SECTION_21
                 if not experience:
                     instructions += INLINE_POLICY
+                if self.preview and searches:
+                    instructions += (
+                        "\nЧитай прямой ответ вместе с вопросом по reply_to_message_id. "
+                        "Сохраняй суммы, сроки, варианты и условия, отличай мнения от правил. "
+                        "Не приписывай вопросу факт из соседней реплики без подтверждения. "
+                        "Если известна лишь часть ответа, укажи, какая именно."
+                    )
                 action, _ = self.ask_subq(instructions, context, min(seconds, 25))
                 if not isinstance(action, dict):
                     raise IncompleteAnswer("expected object")

@@ -301,6 +301,18 @@ the collector log and use the slash commands directly.
 
 ## Owner-only archive preview
 
+This mode uses [D](src/librarian/retrieval/archive_d.py) for group history
+lookups inside the existing SubQ answer loop. It can select up to 40 messages
+within the shared source limit. It ranks the scoped archive locally and
+can include likely replies in the same topic within eight minutes. These
+inferences can be wrong. Check the original links before relying on an answer.
+If MiniLM is unavailable, keyword search and explicit replies remain available.
+
+The provider receives selected masked excerpts, not a manually reviewed dataset.
+The extra archive filter removes links, contact handles and long standalone
+numbers while retaining five- and six-digit euro prices. Already masked values
+remain hidden. Automatic filtering cannot guarantee anonymity or relevance.
+
 For an isolated test, place a mode 0600 file named `archive-preview.json` in
 the bot data directory and restart the bot. For example, use
 `{"destination":-100123,"source":-100456}` with the configured closed test

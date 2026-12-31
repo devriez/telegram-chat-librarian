@@ -118,6 +118,19 @@ same revision and reject mismatches.
 
 ### Group agent
 
+For the owner-only archive preview, [D](src/librarian/retrieval/archive_d.py)
+extends the hybrid SQL query in one snapshot. It combines MiniLM similarity
+with inverse-frequency word prefix matches over eligible history. Up to three
+anchors within 78% of the best score (ten within 62% for multiple accounts)
+expand to Reply parents and children. For questions without children, D
+compares unlinked same-topic responses within eight minutes against competing
+questions. Inferred matches never create Reply metadata. Each search returns
+at most 40 rows. A MiniLM outage retains the keyword path.
+Before SubQ, the archive excerpt filter keeps explicit euro amounts and
+real Reply labels while removing links, handles and long standalone numbers.
+The filter applies to both search results and scoped reads. It cannot restore
+information removed during ingestion. Other group modes retain C.
+
 [UniversalAgent](src/librarian/answers/universal_agent.py) overrides group answers only. The collector
 instantiates this subclass of TelegramReplies. It presents the same policy on
 each step and lets SubQ select a chat lookup, a scoped read, an official topic

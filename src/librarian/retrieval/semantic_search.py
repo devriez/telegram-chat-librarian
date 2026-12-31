@@ -11,6 +11,7 @@ from src.librarian import glossary
 from src.librarian.embeddings import minilm
 from src.librarian.privacy.local_redactor import clean
 from src.librarian.privacy.redaction import RedactionError
+from src.librarian.retrieval import archive_d
 from src.librarian.storage.database import psql
 
 MIN_SIMILARITY = 0.45
@@ -74,6 +75,7 @@ def search(
     min_similarity=MIN_SIMILARITY,
     include_authors=False,
     log_prefix="",
+    archive_preview=False,
 ):
     query = validate_search(query, since, until)
     if not 0 <= float(min_similarity) <= 1:
@@ -105,6 +107,7 @@ def search(
         SELECT COALESCE(json_agg(ranked ORDER BY similarity DESC, sent_at DESC,
                                  message_id DESC), '[]') FROM ranked;
     """
+    use_d = archive_preview and hybrid and bool(vectors)
     if hybrid:
         final_query = f"""
         , lexical AS (
@@ -113,13 +116,19 @@ def search(
             CROSS JOIN LATERAL search_messages(p.chat_id, p.query, p.since_at, p.until_at) l
         ), anchors AS (
             SELECT COALESCE(l.message_id, r.message_id) AS message_id, l.score, r.similarity
-            FROM lexical l FULL JOIN ranked r
+            FROM lexical l FULL JOIN (
+                SELECT * FROM ranked ORDER BY similarity DESC, sent_at DESC, message_id DESC LIMIT 10
+            ) r
               ON l.message_id = r.message_id
             WHERE l.message_id IS NOT NULL OR r.similarity >= {float(min_similarity)}
             ORDER BY (l.score IS NOT NULL) DESC, l.score DESC NULLS LAST,
                      r.similarity DESC NULLS LAST, message_id
             LIMIT 10
-        ), neighbors AS (
+        )"""
+        if use_d:
+            final_query += archive_d.selection(query, min_similarity, include_authors)
+        else:
+            final_query += f""", neighbors AS (
             SELECT hit.reply_to_message_id AS message_id
             FROM anchors a JOIN eligible hit USING (message_id)
             WHERE hit.reply_to_message_id IS NOT NULL
@@ -150,8 +159,8 @@ def search(
                 convert_from(decode('{parameters}', 'hex'), 'UTF8')::jsonb
             ) AS p(chat_id bigint, since_at timestamptz, until_at timestamptz,
                    embedding jsonb, query text)
-        ), eligible AS NOT MATERIALIZED (
-            SELECT m.chat_id, m.message_id, m.body, m.search_body, m.sent_at, m.reply_to_message_id{author_column}
+        ), eligible AS {"MATERIALIZED" if use_d else "NOT MATERIALIZED"} (
+            SELECT m.chat_id, m.message_id, m.body, m.search_body, m.sent_at, m.topic_id, m.reply_to_message_id{author_column}
             FROM parameters p
             JOIN messages m ON m.chat_id = {int(chat_id)}
             JOIN sources s ON s.chat_id = m.chat_id AND s.search_enabled
@@ -160,20 +169,18 @@ def search(
         ), query_vectors AS MATERIALIZED (
             SELECT v.value::text::vector(384) AS embedding
             FROM parameters p CROSS JOIN LATERAL jsonb_array_elements(p.embedding) v(value)
+        ), current_vectors AS NOT MATERIALIZED (
+            {archive_d.vectors()}
         ), ranked AS (
             SELECT m.message_id, m.body, m.sent_at, m.reply_to_message_id,
-                   best.similarity
-            FROM eligible m
-            CROSS JOIN LATERAL (
-                SELECT max(1 - (e.embedding <=> q.embedding)) AS similarity
-                FROM chat_passages e CROSS JOIN query_vectors q
-                WHERE e.chat_id = m.chat_id AND e.message_id = m.message_id
-                  AND e.model = '{minilm.INDEX}'
-                  AND e.text_hash = encode(sha256(convert_to(m.search_body, 'UTF8')), 'hex')
-            ) best
-            WHERE best.similarity IS NOT NULL
-            ORDER BY similarity DESC, m.sent_at DESC, m.message_id DESC
-            LIMIT 10
+                   sim.similarity
+            FROM eligible m JOIN (
+                SELECT e.message_id,max(1 - (e.embedding <=> q.embedding)) AS similarity
+                FROM current_vectors e CROSS JOIN query_vectors q
+                GROUP BY e.message_id
+            ) sim USING(message_id)
+            ORDER BY sim.similarity DESC, m.sent_at DESC, m.message_id DESC
+            {"" if use_d else "LIMIT 10"}
         )
         {final_query}
     """)

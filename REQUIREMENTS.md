@@ -68,6 +68,13 @@ answer markers. Preserve previous trial outputs.
 
 ## Search and evidence
 
+For TG-09 only, use D for scoped archive lookup. Respect source and time
+boundaries, keep actual Reply metadata, allow same-topic inference without
+creating links and retain keyword fallback. Preserve explicit euro prices
+and conditions in masked excerpts without reconstructing hidden values.
+[Selection checks](tests/test_archive_d.py) · [Provider boundary](tests/test_archive_preview.py).
+DATA-08 remains partial because relevance and masking are imperfect.
+
 | ID | Status | Acceptance criteria |
 | --- | --- | --- |
 | SR-01 | Implemented | Search eligible messages in the configured group by keyword and meaning. Include relevant parents and direct replies within scope. Apply requested dates in Europe/Berlin and otherwise search the available history. Keep keyword search available during a local vector outage. |
